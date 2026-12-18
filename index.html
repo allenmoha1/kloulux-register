@@ -1,0 +1,2322 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>K-Loulux レジ</title>
+<meta name="claude:search" content="K-Loulux のハンドメイド小物を、展示会でも手渡しでも、いつでも使えるレジです。商品ボタンで会計し、現金のお釣り計算、在庫、期間と販売場所ごとの売上を確認できます。レシートと領収書を画像で保存でき、通信が切れても端末に記録します。生成りと藍にテラコッタを差した見た目で、ダークテーマにも対応します。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  /* Theme: data-theme="light" | "dark" | (none = follow the OS). */
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#f3ece0, #1f2a44);
+    --ink: light-dark(#1f2a44, #f3ece0);
+    --muted: light-dark(#5b6479, #b9b3a6);
+    --surface: light-dark(#fbf7ef, #2a3757);
+    --surface-2: light-dark(#e9dfcf, #36456b);
+    --line: light-dark(#cfc3ae, #4a5b84);
+    --accent: light-dark(#b5532d, #e0825a);
+    --accent-ink: light-dark(#ffffff, #1f2a44);
+    --danger: light-dark(#b3261e, #ff9a8f);
+    --radius: 0.75rem;
+  }
+  :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic", sans-serif;
+    font-size: 1rem;
+    line-height: 1.5;
+    padding-bottom: 6.5rem; /* room for the fixed bottom bar on narrow screens */
+  }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .visually-hidden {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip-path: inset(50%); white-space: nowrap;
+  }
+
+  /* Header and tabs */
+  header.top {
+    position: sticky; top: 0; z-index: 5;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+    padding: 0.5rem 0.75rem;
+    display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;
+  }
+  header.top h1 { font-size: 1.1rem; margin: 0; letter-spacing: 0.08em; }
+  nav.tabs { display: flex; gap: 0.25rem; flex: 1; min-width: 0; }
+  nav.tabs button {
+    flex: 1; min-height: 2.75rem; padding: 0.25rem 0.75rem;
+    border: 1px solid var(--line); border-radius: var(--radius);
+    background: transparent; font-weight: 500;
+  }
+  nav.tabs button[aria-current="page"] {
+    background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700;
+  }
+  .status-line { flex-basis: 100%; margin: 0; font-size: 0.85rem; color: var(--danger); }
+  .status-line[hidden] { display: none; }
+  .fatal { margin: 0.75rem; padding: 0.75rem; border: 1px solid var(--danger); color: var(--danger); border-radius: var(--radius); }
+
+  main { padding: 0.75rem; max-width: 80rem; margin: 0 auto; }
+  h2 { font-size: 1.1rem; margin: 0 0 0.5rem; }
+  h3 { font-size: 1rem; margin: 1rem 0 0.5rem; color: var(--muted); }
+
+  /* Generic controls */
+  .btn {
+    min-height: 2.75rem; padding: 0.4rem 1rem;
+    border: 1px solid var(--line); border-radius: var(--radius);
+    background: var(--surface); font-weight: 500;
+  }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 700; }
+  .btn.danger { color: var(--danger); border-color: var(--danger); }
+  .btn.small { min-height: 2.75rem; min-width: 2.75rem; padding: 0.25rem 0.6rem; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  input[type="text"], input[type="number"], input[type="date"], select, textarea {
+    min-height: 2.75rem; width: 100%; padding: 0.4rem 0.6rem;
+    border: 1px solid var(--line); border-radius: 0.5rem; background: var(--surface);
+  }
+  input[type="checkbox"] { width: 1.5rem; height: 1.5rem; accent-color: var(--accent); flex: none; }
+  textarea { min-height: 8rem; font-family: ui-monospace, monospace; font-size: 0.85rem; }
+  .card {
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 0.75rem;
+  }
+  .row { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+  .grow { flex: 1; min-width: 0; }
+  .muted { color: var(--muted); }
+  .neg { color: var(--danger); font-weight: 700; }
+  .empty { color: var(--muted); padding: 0.75rem 0; margin: 0; }
+  .check-row { display: flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; }
+
+  /* Register layout */
+  .place-bar { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; flex-wrap: wrap; }
+  .place-bar label { font-size: 0.85rem; color: var(--muted); }
+  .place-bar select { width: auto; min-width: 10rem; max-width: 100%; }
+  .register { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .product-grid {
+    display: grid; gap: 0.5rem;
+    grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  }
+  .product {
+    min-height: 4.75rem; padding: 0.5rem;
+    border: 1px solid var(--line); border-radius: var(--radius);
+    background: var(--surface);
+    display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start;
+    text-align: left; position: relative;
+  }
+  .product:active { background: var(--surface-2); }
+  .product .name { font-weight: 700; font-size: 1.05rem; overflow-wrap: anywhere; }
+  .product .price { font-size: 1rem; }
+  .product .stock { font-size: 0.78rem; color: var(--muted); }
+  .product .stock.neg { color: var(--danger); }
+  .product .in-cart {
+    position: absolute; top: 0.3rem; right: 0.3rem; min-width: 1.5rem; padding: 0 0.4rem;
+    border-radius: 1rem; background: var(--accent); color: var(--accent-ink);
+    font-size: 0.8rem; font-weight: 700; text-align: center;
+  }
+  .free-form { display: grid; gap: 0.5rem; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); align-items: end; }
+  .free-form label span { display: block; font-size: 0.78rem; color: var(--muted); }
+  .cart-line {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.25rem 0.5rem;
+    padding: 0.5rem 0; border-bottom: 1px solid var(--line);
+  }
+  .cart-line .name { font-weight: 700; overflow-wrap: anywhere; }
+  .cart-line .controls { display: flex; align-items: center; gap: 0.25rem; flex-wrap: wrap; grid-column: 1 / -1; }
+  .qty { min-width: 2rem; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .amount { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .discount-line { color: var(--accent); font-weight: 700; padding: 0.5rem 0; display: flex; justify-content: space-between; gap: 0.5rem; }
+  .total-label { color: var(--muted); font-size: 0.9rem; }
+  .total { font-size: 2.4rem; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+  .cart-foot { margin-top: 0.75rem; }
+  .cart-foot .btn { width: 100%; min-height: 3.5rem; font-size: 1.2rem; margin-top: 0.5rem; }
+
+  .bottom-bar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 6;
+    background: var(--bg); border-top: 1px solid var(--line);
+    padding: 0.5rem 0.75rem calc(0.5rem + env(safe-area-inset-bottom));
+    display: flex; align-items: center; gap: 0.75rem;
+  }
+  .bottom-bar[hidden] { display: none; }
+  .bottom-bar .total { font-size: 1.8rem; flex: 1; min-width: 0; }
+  .bottom-bar .btn { min-height: 3.25rem; font-size: 1.1rem; }
+
+  @media (min-width: 900px) {
+    body { padding-bottom: 1rem; }
+    .register { grid-template-columns: minmax(0, 1fr) 24rem; align-items: start; }
+    .cart { position: sticky; top: 6rem; }
+    .bottom-bar { display: none; }
+  }
+  @media (max-width: 899.98px) {
+    .cart-foot { display: none; }
+  }
+
+  /* Checkout */
+  .checkout { max-width: 38rem; margin: 0 auto; display: grid; gap: 1rem; }
+  .method-buttons, .quick-buttons { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 0.5rem; }
+  .change-box { text-align: center; padding: 0.75rem; border: 2px solid var(--accent); border-radius: var(--radius); }
+  .change-box .total { color: var(--accent); }
+  .field-label { display: block; font-weight: 700; margin-bottom: 0.25rem; }
+
+  /* Sales */
+  .stats { display: grid; gap: 0.5rem; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); }
+  .stat .label { color: var(--muted); font-size: 0.85rem; }
+  .stat .value { font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .bar-track { height: 1rem; background: var(--surface-2); border-radius: 1rem; overflow: hidden; margin: 0.25rem 0; }
+  .bar-fill { height: 100%; background: var(--accent); border-radius: 1rem; }
+  .bar-fill.done { background: var(--ink); }
+  .segmented { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.25rem; }
+  .filters { display: grid; gap: 0.5rem; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); align-items: end; margin-top: 0.5rem; }
+  .filters label span { display: block; font-size: 0.78rem; color: var(--muted); }
+  .day-bar { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr) auto; gap: 0.5rem; align-items: center; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 0.4rem 0.25rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tx { display: grid; gap: 0.25rem; padding: 0.6rem 0; border-bottom: 1px solid var(--line); }
+  .tx .head { display: flex; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
+  .tx .desc { overflow-wrap: anywhere; }
+  .tx.voided { opacity: 0.55; }
+  .tx.voided .amount { text-decoration: line-through; }
+
+  /* Settings */
+  .settings { display: grid; gap: 1rem; max-width: 50rem; margin: 0 auto; }
+  .wide { max-width: 60rem; }
+  .field-grid { display: grid; gap: 0.5rem; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); }
+  .field-grid label span, .edit-row label span { display: block; font-size: 0.78rem; color: var(--muted); }
+  .edit-row { display: grid; gap: 0.5rem; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0.75rem 0; border-bottom: 1px solid var(--line); }
+  .edit-row .full { grid-column: 1 / -1; }
+  .edit-row.is-hidden { opacity: 0.7; }
+  @media (min-width: 600px) {
+    .edit-row { grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)); }
+    .edit-row .full { grid-column: auto; }
+    .edit-row .wide-cell { grid-column: 1 / -1; }
+  }
+
+  /* Receipt (always black on white, regardless of theme) */
+  .receipt-screen { display: grid; gap: 1rem; max-width: 40rem; margin: 0 auto; }
+  .paper {
+    background: #fff; color: #000; width: min(20rem, 100%); margin: 0 auto;
+    padding: 1.25rem 1rem; font-size: 0.9rem; line-height: 1.45;
+    box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+    font-family: "Zen Kaku Gothic New", "Hiragino Sans", "Yu Gothic", sans-serif;
+  }
+  .paper .r-center { text-align: center; overflow-wrap: anywhere; }
+  .paper .r-pair { display: flex; justify-content: space-between; gap: 0.5rem; }
+  .paper .r-pair .l { min-width: 0; overflow-wrap: anywhere; }
+  .paper .r-pair .r { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .paper .r-rule { border-top: 1px dashed #000; margin: 0.4rem 0; }
+  .receipt-image { display: block; max-width: 100%; margin: 0 auto; border: 1px solid var(--line); background: #fff; }
+
+  /* Direct print (outside the sandbox only): show just the receipt paper. */
+  @media print {
+    body { background: #fff; padding: 0; }
+    header.top, #bottom-bar, #toast, #fatal, .overlay,
+    main > section:not(#view-receipt),
+    #view-receipt .receipt-screen > *:not(#paper-holder) { display: none !important; }
+    main { padding: 0; max-width: none; }
+    #view-receipt .receipt-screen { display: block; max-width: none; }
+    html { background: #fff; }
+    /* Text size follows the paper width: about 17 half-size units per line, i.e. roughly 16 full-width characters. */
+    .paper {
+      width: calc(var(--print-w, 48mm) + 2 * var(--print-padx, 5mm));
+      padding: var(--print-pady, 4mm) var(--print-padx, 5mm);
+      margin: 0 auto; box-shadow: none;
+      font-size: calc(var(--print-w, 48mm) / 17);
+    }
+  }
+
+  /* Dialog and toast */
+  .overlay {
+    position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, 0.5);
+    display: flex; align-items: center; justify-content: center; padding: 1rem;
+  }
+  .dialog { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem; width: min(26rem, 100%); }
+  .dialog h2 { margin-bottom: 0.5rem; }
+  .dialog .actions { display: flex; gap: 0.5rem; justify-content: flex-end; margin-top: 1rem; flex-wrap: wrap; }
+  #toast {
+    position: fixed; left: 50%; bottom: 6rem; transform: translateX(-50%); z-index: 30;
+    background: var(--ink); color: var(--bg); padding: 0.6rem 1rem; border-radius: 2rem;
+    max-width: calc(100vw - 2rem); text-align: center;
+  }
+  #toast:empty { display: none; }
+  @media (min-width: 900px) { #toast { bottom: 1.5rem; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>K-Loulux レジ</h1>
+  <nav class="tabs" id="tabs" aria-label="画面の切り替え"></nav>
+  <p class="status-line" id="status-line" role="status" hidden></p>
+</header>
+<p class="fatal" id="fatal" role="alert" hidden></p>
+<main id="main">
+  <section id="view-register" aria-label="レジ"></section>
+  <section id="view-checkout" aria-label="会計" hidden></section>
+  <section id="view-receipt" aria-label="レシート" hidden></section>
+  <section id="view-sales" aria-label="売上" hidden></section>
+  <section id="view-settings" aria-label="設定" hidden></section>
+</main>
+<div class="bottom-bar" id="bottom-bar" hidden></div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+'use strict';
+{
+  // ---------- Constants ----------
+  const STORAGE_KEY = 'kloulux-register-v2';
+  const V1_STORAGE_KEY = 'kloulux-register-v1';
+  const DB_TIMEOUT_MS = 10000;
+  const FLUSH_INTERVAL_MS = 30000;
+  const SET_PRODUCT_A = 'pouch';     // the set discount applies to one pouch + one scrunchie
+  const SET_PRODUCT_B = 'chou';
+  const CUSTOM_PID = 'custom';       // pid used for free-amount lines
+  const METHOD_LABEL = { cash: '現金', cashless: 'キャッシュレス' };
+  const DEVICE_ID_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const DEFAULT_MESSAGE = 'お買い上げありがとうございました';
+  const DEFAULT_PROVISO = 'お品代として';
+  const EXPO_PLACE_ID = 'expo';
+  // The same file runs inside claude.ai (sandboxed iframe) and on its own as a web app.
+  // Outside the iframe window.print(), service workers and file downloads are available.
+  const IS_EXTERNAL = (() => {
+    try {
+      return window.self === window.top;
+    } catch (error) {
+      console.warn('埋め込みかどうかを判定できませんでした（claude.ai 内として扱います）', error);
+      return false;
+    }
+  })();
+  // Sizes in mm. The a4 page is fixed 210x297; its printW is the receipt width placed at top centre.
+  const PAPER_SIZES = [
+    { id: '58', label: '58mm レシート紙', pageW: 58, printW: 48, marginX: 5, marginY: 4 },
+    { id: '80', label: '80mm レシート紙', pageW: 80, printW: 72, marginX: 4, marginY: 4 },
+    { id: 'a4', label: 'A4（家庭用プリンター）', pageW: 210, printW: 80, marginX: 10, marginY: 10 },
+  ];
+
+  const DEFAULT_PRODUCT_ROWS = [
+    ['kinS', '巾着S', 800, '主力'], ['kinM', '巾着M', 1200, '主力'],
+    ['pouch', 'フラットポーチ', 1200, '主力'], ['book', 'ブックカバー', 1400, '主力'],
+    ['chou', 'シュシュ', 500, 'ついで買い'], ['brooch', 'ブローチ', 700, 'ついで買い'],
+    ['pierce', 'ピアス', 800, 'ついで買い'], ['tote', 'トート', 3000, '見せ筋'],
+  ];
+
+  // ---------- Small helpers ----------
+  function toInt(value, fallback = 0) {
+    const n = Math.trunc(Number(value));
+    return Number.isFinite(n) ? n : fallback;
+  }
+  function toPositiveInt(value) {
+    return Math.max(0, toInt(value));
+  }
+  function pad2(n) { return String(n).padStart(2, '0'); }
+  function yen(n) {
+    const sign = n < 0 ? '−' : '';
+    return sign + '¥' + Math.abs(n).toLocaleString('ja-JP');
+  }
+  function localDateString(d = new Date()) {
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+  function localDateTimeString(d = new Date()) {
+    return localDateString(d) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+  }
+  function parseAt(at) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(String(at));
+    return m ? { y: +m[1], mo: +m[2], d: +m[3], h: m[4], mi: m[5] } : null;
+  }
+  function shortDateTime(at) {
+    const p = parseAt(at);
+    return p ? p.mo + '/' + p.d + ' ' + p.h + ':' + p.mi : '--/-- --:--';
+  }
+  function longDateTime(at) {
+    const p = parseAt(at);
+    return p ? p.y + '年' + p.mo + '月' + p.d + '日 ' + p.h + ':' + p.mi : '';
+  }
+  function monthLabel(ym) {
+    const [y, m] = ym.split('-');
+    return y + '年' + Number(m) + '月';
+  }
+  function shiftMonth(ym, delta) {
+    const [y, m] = ym.split('-').map(Number);
+    const d = new Date(y, m - 1 + delta, 1);
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1);
+  }
+  function randomId(prefix) {
+    return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  }
+  function makeDeviceId() {
+    let id = '';
+    for (let i = 0; i < 2; i += 1) id += DEVICE_ID_CHARS[Math.floor(Math.random() * DEVICE_ID_CHARS.length)];
+    return id;
+  }
+
+  // Build DOM safely: strings become text nodes, so product names (or db values) are never parsed as HTML.
+  function el(tag, props = {}, children = []) {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(props)) {
+      if (value === false || value == null) continue;
+      if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
+      else if (key === 'class') node.className = value;
+      else if (key === 'value') node.value = value;
+      else node.setAttribute(key, value === true ? '' : value);
+    }
+    for (const child of [].concat(children)) {
+      if (child == null || child === false) continue;
+      node.append(typeof child === 'object' ? child : document.createTextNode(String(child)));
+    }
+    return node;
+  }
+
+  // ---------- Normalization (everything from storage or db is untrusted) ----------
+  function defaultProducts() {
+    return DEFAULT_PRODUCT_ROWS.map(([id, name, price, category], order) => ({
+      id, name, price, category, stock: 0, hidden: false, order,
+    }));
+  }
+  function defaultSettings() {
+    return {
+      shopName: 'K-Loulux', address: '', phone: '', sns: '', regNo: '',
+      message: DEFAULT_MESSAGE, float: 10000, setOn: true, setAmount: 200,
+      places: [
+        { id: EXPO_PLACE_ID, name: '展示会 2027-01-17', goal: 22000, breakeven: 19800 },
+        { id: 'hand', name: '手渡し・その他', goal: 0, breakeven: 0 },
+      ],
+    };
+  }
+  function normalizeProduct(raw, fallbackId, index) {
+    if (!raw || typeof raw !== 'object') return null;
+    const id = String(raw.id ?? fallbackId ?? '');
+    if (!id) return null;
+    const noStock = raw.stock === null || raw.stock === undefined || raw.stock === '';
+    return {
+      id,
+      name: String(raw.name ?? ''),
+      price: toPositiveInt(raw.price),
+      category: String(raw.category ?? raw.group ?? '') || 'その他',
+      stock: noStock ? null : toInt(raw.stock),
+      hidden: Boolean(raw.hidden),
+      order: Number.isFinite(Number(raw.order)) ? Number(raw.order) : index,
+    };
+  }
+  function normalizeSettings(raw) {
+    const base = defaultSettings();
+    const s = raw && typeof raw === 'object' ? raw : {};
+    const places = (Array.isArray(s.places) ? s.places : [])
+      .filter((p) => p && typeof p === 'object' && p.id)
+      .map((p) => ({ id: String(p.id), name: String(p.name ?? ''), goal: toPositiveInt(p.goal), breakeven: toPositiveInt(p.breakeven) }));
+    return {
+      shopName: String(s.shopName ?? base.shopName),
+      address: String(s.address ?? ''),
+      phone: String(s.phone ?? ''),
+      sns: String(s.sns ?? ''),
+      regNo: String(s.regNo ?? ''),
+      message: String(s.message ?? base.message),
+      float: toPositiveInt(s.float ?? base.float),
+      setOn: s.setOn === undefined ? base.setOn : Boolean(s.setOn),
+      setAmount: toPositiveInt(s.setAmount ?? base.setAmount),
+      places: places.length > 0 ? places : base.places,
+    };
+  }
+  function normalizeTx(raw) {
+    if (!raw || typeof raw !== 'object' || !raw.id || !Array.isArray(raw.items)) return null;
+    const at = String(raw.at ?? '');
+    return {
+      id: String(raw.id),
+      receiptNo: String(raw.receiptNo ?? ''),
+      at,
+      date: String(raw.date ?? at.slice(0, 10)),
+      place: String(raw.place ?? ''),
+      items: raw.items.filter((i) => i && typeof i === 'object').map((i) => ({
+        pid: String(i.pid ?? CUSTOM_PID), name: String(i.name ?? ''), price: toPositiveInt(i.price), qty: toPositiveInt(i.qty),
+      })),
+      setCount: toPositiveInt(raw.setCount),
+      setDiscount: toPositiveInt(raw.setDiscount),
+      total: toInt(raw.total),
+      tax: toInt(raw.tax),
+      method: raw.method === 'cashless' ? 'cashless' : 'cash',
+      received: toPositiveInt(raw.received),
+      change: toPositiveInt(raw.change),
+      voided: Boolean(raw.voided),
+      voidedAt: String(raw.voidedAt ?? ''),
+    };
+  }
+  function normalizeCart(raw) {
+    return (Array.isArray(raw) ? raw : [])
+      .filter((c) => c && typeof c === 'object' && c.id && toPositiveInt(c.qty) > 0)
+      .map((c) => (c.custom
+        ? { id: String(c.id), qty: toPositiveInt(c.qty), custom: true, name: String(c.name ?? ''), price: toPositiveInt(c.price) }
+        : { id: String(c.id), qty: toPositiveInt(c.qty) }));
+  }
+  function normalizeOutbox(raw) {
+    return (Array.isArray(raw) ? raw : [])
+      .filter((o) => o && typeof o === 'object' && o.key && o.kind && o.path)
+      .map((o) => ({ key: String(o.key), kind: String(o.kind), id: String(o.id ?? ''), path: String(o.path), data: o.data ?? null }));
+  }
+  function sortProducts(list) {
+    return list.sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, 'ja'));
+  }
+
+  // ---------- Local state (device storage; the full copy when no db exists) ----------
+  const local = {
+    products: defaultProducts(),
+    settings: defaultSettings(),
+    txs: {},            // id -> transaction (merged view of db + this device)
+    outbox: [],         // writes waiting to be sent to the db
+    cart: [],
+    placeId: EXPO_PLACE_ID,   // chosen selling place; per device
+    deviceId: makeDeviceId(),
+    paper: '58',              // last chosen print paper: '58' | '80' | 'a4'
+    v1Migrated: false,
+  };
+  const ui = {
+    view: 'register', method: 'cash', received: '',
+    freeName: '', freeAmount: '',
+    period: { mode: 'today', date: localDateString(), month: localDateString().slice(0, 7), place: 'all' },
+    receiptId: '', reissue: false, backView: 'register',
+    invoice: false, invoiceTo: '', proviso: DEFAULT_PROVISO,
+    receiptMsg: '', imageUrl: '', fallback: null,
+  };
+
+  let storageOk = true;
+  let db = null;
+  let dbMode = 'none';       // 'none' | 'connecting' | 'ok'
+  let dbTimedOut = false;
+  let flushing = false;
+  let pendingRender = false;
+
+  function loadLocal() {
+    try {
+      const text = window.localStorage.getItem(STORAGE_KEY);
+      if (!text) return;
+      const raw = JSON.parse(text);
+      if (!raw || typeof raw !== 'object') return;
+      const products = (Array.isArray(raw.products) ? raw.products : []).map((p, i) => normalizeProduct(p, null, i)).filter(Boolean);
+      if (products.length > 0) local.products = sortProducts(products);
+      if (raw.settings) local.settings = normalizeSettings(raw.settings);
+      for (const t of Array.isArray(raw.txList) ? raw.txList : []) {
+        const tx = normalizeTx(t);
+        if (tx) local.txs[tx.id] = tx;
+      }
+      local.outbox = normalizeOutbox(raw.outbox);
+      local.cart = normalizeCart(raw.cart);
+      if (typeof raw.placeId === 'string') local.placeId = raw.placeId;
+      if (typeof raw.deviceId === 'string' && raw.deviceId.length === 2) local.deviceId = raw.deviceId;
+      if (PAPER_SIZES.some((p) => p.id === raw.paper)) local.paper = raw.paper;
+      local.v1Migrated = Boolean(raw.v1Migrated);
+    } catch (error) {
+      // Storage may be blocked or hold broken JSON; start from defaults instead of crashing.
+      storageOk = false;
+      console.warn('localStorage の読み込みに失敗しました', error);
+    }
+  }
+  function save() {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        products: local.products, settings: local.settings, txList: Object.values(local.txs),
+        outbox: local.outbox, cart: local.cart, placeId: local.placeId, deviceId: local.deviceId,
+        paper: local.paper, v1Migrated: local.v1Migrated,
+      }));
+      storageOk = true;
+    } catch (error) {
+      storageOk = false;
+      console.warn('localStorage への保存に失敗しました', error);
+    }
+    renderStatus();
+  }
+
+  // One-time import of the v1 (exhibition-only) data into the v2 shape.
+  function migrateV1() {
+    if (local.v1Migrated) return;
+    try {
+      const text = window.localStorage.getItem(V1_STORAGE_KEY);
+      if (text) {
+        const v1 = JSON.parse(text);
+        const hasV2Products = Boolean(window.localStorage.getItem(STORAGE_KEY));
+        if (v1 && typeof v1 === 'object') {
+          if (!hasV2Products && Array.isArray(v1.products) && v1.products.length > 0) {
+            const products = v1.products.map((p, i) => normalizeProduct({ ...p, category: p.group }, null, i)).filter(Boolean);
+            if (products.length > 0) local.products = sortProducts(products);
+          }
+          if (!hasV2Products && v1.settings) {
+            local.settings.float = toPositiveInt(v1.settings.float ?? local.settings.float);
+            const expo = local.settings.places.find((p) => p.id === EXPO_PLACE_ID);
+            if (expo) {
+              expo.goal = toPositiveInt(v1.settings.target ?? expo.goal);
+              expo.breakeven = toPositiveInt(v1.settings.breakeven ?? expo.breakeven);
+            }
+          }
+          const seqByDate = {};
+          for (const t of Array.isArray(v1.transactions) ? v1.transactions : []) {
+            const d = new Date(t && t.time);
+            if (!t || !Array.isArray(t.items) || Number.isNaN(d.getTime())) continue;
+            const date = localDateString(d);
+            seqByDate[date] = (seqByDate[date] ?? 0) + 1;
+            const total = toInt(t.total);
+            const tx = normalizeTx({
+              id: 'v1-' + String(t.id ?? seqByDate[date] + date),
+              receiptNo: date.slice(2).replace(/-/g, '') + '-' + String(seqByDate[date]).padStart(3, '0') + '-V1',
+              at: localDateTimeString(d), date, place: EXPO_PLACE_ID,
+              items: t.items.map((i) => ({ pid: i.id, name: i.name, price: i.price, qty: i.qty })),
+              setCount: t.sets, setDiscount: t.discount, total, tax: Math.floor((total * 10) / 110),
+              method: t.method, received: t.received, change: t.change, voided: false,
+            });
+            if (tx && !local.txs[tx.id]) {
+              local.txs[tx.id] = tx;
+              enqueue('tx', tx.id);
+            }
+          }
+        }
+      }
+    } catch (error) {
+      console.warn('v1 データの引き継ぎに失敗しました', error);
+    }
+    local.v1Migrated = true;
+    save();
+  }
+
+  // ---------- Lookups ----------
+  function productById(id) { return local.products.find((p) => p.id === id); }
+  function placeById(id) { return local.settings.places.find((p) => p.id === id); }
+  function placeName(id) { return placeById(id)?.name || id || '—'; }
+  function currentPlace() {
+    return placeById(local.placeId) ?? local.settings.places[0];
+  }
+
+  // ---------- Outbox: write local first, then send to db, retry until it lands ----------
+  function txPath(tx) { return 'months/' + tx.date.slice(0, 7) + '/tx/' + tx.id; }
+  // Product and settings ops hold only a pointer; the data is read fresh when sending, so the latest edit wins.
+  function enqueue(kind, id) {
+    let path = 'config/settings';
+    let data = null;
+    if (kind === 'tx') {
+      const tx = local.txs[id];
+      if (!tx) return;
+      path = txPath(tx);
+      data = { ...tx };
+    } else if (kind === 'product' || kind === 'stock') {
+      path = 'products/' + id;
+    }
+    const key = kind + ':' + id;
+    local.outbox = local.outbox.filter((o) => o.key !== key);
+    local.outbox.push({ key, kind, id, path, data });
+    save();
+    void flushOutbox();
+  }
+  function pendingTxCount() {
+    return local.outbox.filter((o) => o.kind === 'tx').length;
+  }
+  function productDoc(p) {
+    return { id: p.id, name: p.name, price: p.price, category: p.category, stock: p.stock, hidden: p.hidden, order: p.order };
+  }
+  async function sendOp(op) {
+    switch (op.kind) {
+      case 'tx':
+        await db.doc(op.path).set(op.data);
+        break;
+      case 'product': {
+        const p = productById(op.id);
+        if (p) await db.doc(op.path).set(productDoc(p));
+        break;
+      }
+      case 'stock': {
+        const p = productById(op.id);
+        if (!p) break;
+        try {
+          await db.doc(op.path).update({ stock: p.stock });
+        } catch (error) {
+          // update fails when the product doc does not exist yet; write the whole doc instead.
+          console.warn('在庫の update に失敗したため set で書き直します', error);
+          await db.doc(op.path).set(productDoc(p));
+        }
+        break;
+      }
+      case 'settings':
+        await db.doc(op.path).set({ ...local.settings });
+        break;
+      default:
+        break;
+    }
+  }
+  // Sends one write at a time so writes to the same doc never overlap.
+  async function flushOutbox() {
+    if (!db || flushing) return;
+    flushing = true;
+    try {
+      for (const op of [...local.outbox]) {
+        try {
+          await sendOp(op);
+          // Only drop it if nobody re-queued a newer version while we were sending.
+          if (local.outbox.includes(op)) local.outbox = local.outbox.filter((o) => o !== op);
+        } catch (error) {
+          console.warn('db への送信に失敗しました（あとで再送します）: ' + op.key, error);
+        }
+      }
+    } finally {
+      flushing = false;
+      save();
+    }
+  }
+
+  // ---------- db connection (optional) ----------
+  let seededProducts = false;
+  let seededSettings = false;
+  let subMonth = '';
+  let unsubMonth = null;
+  let dbTimer = 0;
+
+  function markDbError() {
+    dbTimedOut = true;
+    renderStatus();
+  }
+  function subscribe(target, onData) {
+    try {
+      const unsub = target.onSnapshot((snap) => {
+        try {
+          onData(snap);
+        } catch (error) {
+          console.warn('db のデータ処理に失敗しました', error);
+        }
+      }, (error) => {
+        console.warn('db の購読でエラーが出ました', error);
+        markDbError();
+      });
+      return typeof unsub === 'function' ? unsub : null;
+    } catch (error) {
+      console.warn('db の購読を開始できませんでした', error);
+      markDbError();
+      return null;
+    }
+  }
+  function gotResponse() {
+    clearTimeout(dbTimer);
+    if (dbTimedOut) { dbTimedOut = false; renderStatus(); }
+  }
+  function snapshotIsFromServerEmpty(snap) {
+    return snap.docs.length === 0 && snap.metadata?.fromCache === false;
+  }
+  function onProductsSnapshot(snap) {
+    gotResponse();
+    const docs = Array.isArray(snap.docs) ? snap.docs : [];
+    if (docs.length === 0) {
+      // Only a confirmed-empty server answer may seed; a cached empty one is just "not loaded yet".
+      if (snapshotIsFromServerEmpty({ docs, metadata: snap.metadata }) && !seededProducts) {
+        seededProducts = true;
+        for (const p of local.products) enqueue('product', p.id);
+      }
+      return;
+    }
+    const pendingIds = new Set(local.outbox.filter((o) => o.kind === 'product' || o.kind === 'stock').map((o) => o.id));
+    const fromDb = docs.map((d, i) => normalizeProduct(d.data(), d.id, i)).filter(Boolean);
+    const merged = fromDb.map((p) => (pendingIds.has(p.id) ? productById(p.id) ?? p : p));
+    for (const p of local.products) {
+      if (pendingIds.has(p.id) && !merged.some((m) => m.id === p.id)) merged.push(p);
+    }
+    local.products = sortProducts(merged);
+    save();
+    renderSafe();
+  }
+  function onSettingsSnapshot(snap) {
+    gotResponse();
+    const exists = typeof snap.exists === 'function' ? snap.exists() : Boolean(snap.exists);
+    if (exists) {
+      if (!local.outbox.some((o) => o.kind === 'settings')) {
+        local.settings = normalizeSettings(snap.data());
+        if (!placeById(local.placeId)) local.placeId = local.settings.places[0].id;
+        save();
+        renderSafe();
+      }
+    } else if (snap.metadata?.fromCache === false && !seededSettings) {
+      seededSettings = true;
+      enqueue('settings', 'settings');
+    }
+  }
+  function onTxSnapshot(snap) {
+    gotResponse();
+    const pendingKeys = new Set(local.outbox.map((o) => o.key));
+    for (const d of Array.isArray(snap.docs) ? snap.docs : []) {
+      const tx = normalizeTx(d.data());
+      if (tx && !pendingKeys.has('tx:' + tx.id)) local.txs[tx.id] = tx;
+    }
+    save();
+    renderSafe();
+  }
+  // Subscribe to one month of transactions; re-subscribe only when the month changes.
+  function ensureMonthSub(ym) {
+    if (!db || ym === subMonth) return;
+    if (unsubMonth) unsubMonth();
+    subMonth = ym;
+    try {
+      unsubMonth = subscribe(db.collection('months/' + ym + '/tx'), onTxSnapshot);
+    } catch (error) {
+      console.warn('取引の購読を開始できませんでした', error);
+      markDbError();
+    }
+  }
+  async function connectDb() {
+    if (typeof window.claude?.use !== 'function') return;
+    dbMode = 'connecting';
+    renderStatus();
+    dbTimer = setTimeout(markDbError, DB_TIMEOUT_MS);
+    try {
+      db = (await window.claude.use('db')) ?? null;
+    } catch (error) {
+      console.warn('db を取得できませんでした（この端末だけで動きます）', error);
+      db = null;
+    }
+    if (!db) {
+      clearTimeout(dbTimer);
+      dbMode = 'none';
+      renderStatus();
+      return;
+    }
+    dbMode = 'ok';
+    renderStatus();
+    subscribe(db.collection('products'), onProductsSnapshot);
+    subscribe(db.doc('config/settings'), onSettingsSnapshot);
+    ensureMonthSub(visibleMonth());
+    void flushOutbox();
+  }
+  function visibleMonth() {
+    if (ui.view !== 'sales') return localDateString().slice(0, 7);
+    const p = ui.period;
+    if (p.mode === 'month') return p.month;
+    if (p.mode === 'date') return p.date.slice(0, 7);
+    return localDateString().slice(0, 7);
+  }
+
+  // ---------- Pricing ----------
+  function calcCart(cart) {
+    const lines = [];
+    for (const entry of cart) {
+      if (entry.custom) {
+        lines.push({ id: entry.id, pid: CUSTOM_PID, name: entry.name, price: entry.price, qty: entry.qty, sub: entry.price * entry.qty });
+        continue;
+      }
+      const product = productById(entry.id);
+      if (!product) continue;
+      lines.push({ id: product.id, pid: product.id, name: product.name, price: product.price, qty: entry.qty, sub: product.price * entry.qty });
+    }
+    const qtyOf = (pid) => lines.filter((l) => l.pid === pid).reduce((s, l) => s + l.qty, 0);
+    const subtotal = lines.reduce((sum, l) => sum + l.sub, 0);
+    const sets = local.settings.setOn ? Math.min(qtyOf(SET_PRODUCT_A), qtyOf(SET_PRODUCT_B)) : 0;
+    const discount = Math.min(sets * local.settings.setAmount, subtotal);
+    const count = lines.reduce((sum, l) => sum + l.qty, 0);
+    return { lines, sets, discount, subtotal, total: subtotal - discount, count };
+  }
+
+  // ---------- Cart actions ----------
+  function addToCart(id) {
+    const entry = local.cart.find((c) => c.id === id && !c.custom);
+    if (entry) entry.qty += 1;
+    else local.cart.push({ id, qty: 1 });
+    commit();
+  }
+  function addFreeItem() {
+    const name = ui.freeName.trim();
+    const price = toPositiveInt(ui.freeAmount);
+    if (!name || price <= 0) { showToast('名前と金額（1円以上）を入れてください'); return; }
+    local.cart.push({ id: randomId('c'), qty: 1, custom: true, name, price });
+    ui.freeName = '';
+    ui.freeAmount = '';
+    commit();
+  }
+  function changeQty(id, delta) {
+    const entry = local.cart.find((c) => c.id === id);
+    if (!entry) return;
+    entry.qty += delta;
+    if (entry.qty <= 0) local.cart = local.cart.filter((c) => c.id !== id);
+    commit();
+  }
+  function removeLine(id) {
+    local.cart = local.cart.filter((c) => c.id !== id);
+    commit();
+  }
+  function clearCart() {
+    local.cart = [];
+    commit();
+  }
+
+  // ---------- Checkout ----------
+  function receivedAmount() {
+    return ui.received === '' ? 0 : toPositiveInt(ui.received);
+  }
+  function canConfirm(calc) {
+    if (calc.count === 0) return false;
+    if (ui.method === 'cash') return receivedAmount() >= calc.total;
+    return true;
+  }
+  // Receipt number: YYMMDD-NNN (day sequence) plus a 2-char device id so two devices never collide.
+  function nextReceiptNo(date) {
+    let max = 0;
+    for (const tx of Object.values(local.txs)) {
+      if (tx.date !== date) continue;
+      const m = /^\d{6}-(\d{3,})/.exec(tx.receiptNo);
+      if (m) max = Math.max(max, Number(m[1]));
+    }
+    return date.slice(2).replace(/-/g, '') + '-' + String(max + 1).padStart(3, '0') + '-' + local.deviceId;
+  }
+  function confirmCheckout() {
+    const calc = calcCart(local.cart);
+    if (!canConfirm(calc)) return;
+    const isCash = ui.method === 'cash';
+    const received = isCash ? receivedAmount() : calc.total;
+    const now = new Date();
+    const date = localDateString(now);
+    const tx = {
+      id: randomId('t'),
+      receiptNo: nextReceiptNo(date),
+      at: localDateTimeString(now),
+      date,
+      place: currentPlace().id,
+      items: calc.lines.map((l) => ({ pid: l.pid, name: l.name, price: l.price, qty: l.qty })),
+      setCount: calc.sets,
+      setDiscount: calc.discount,
+      total: calc.total,
+      tax: Math.floor((calc.total * 10) / 110),
+      method: ui.method,
+      received,
+      change: isCash ? received - calc.total : 0,
+      voided: false,
+      voidedAt: '',
+    };
+    local.txs[tx.id] = tx;
+    adjustStock(tx.items, -1);
+    local.cart = [];
+    ui.received = '';
+    // Local storage first (enqueue saves), then the db send happens in the background.
+    enqueue('tx', tx.id);
+    openReceipt(tx.id, false, 'register');
+    showToast('会計を確定しました（' + yen(tx.total) + '）');
+  }
+  // Stock may go negative on purpose; products with stock === null are not tracked.
+  function adjustStock(items, sign) {
+    for (const item of items) {
+      const product = productById(item.pid);
+      if (!product || product.stock === null) continue;
+      product.stock += sign * item.qty;
+      enqueue('stock', product.id);
+    }
+  }
+  function voidTransaction(id) {
+    const tx = local.txs[id];
+    if (!tx || tx.voided) return;
+    tx.voided = true;
+    tx.voidedAt = localDateTimeString();
+    adjustStock(tx.items, 1);
+    enqueue('tx', id);
+    render();
+    showToast('取引を取り消しました（在庫は戻しました）');
+  }
+  function resetAll() {
+    local.products = defaultProducts();
+    local.settings = defaultSettings();
+    local.txs = {};
+    local.outbox = [];
+    local.cart = [];
+    local.placeId = EXPO_PLACE_ID;
+    local.v1Migrated = true;
+    ui.received = '';
+    ui.method = 'cash';
+    ui.view = 'register';
+    ui.fallback = null;
+    save();
+    render();
+    showToast('この端末のデータをリセットしました');
+  }
+
+  // ---------- Sales stats ----------
+  function periodTxs() {
+    const p = ui.period;
+    const today = localDateString();
+    return Object.values(local.txs)
+      .filter((t) => {
+        if (p.mode === 'today') return t.date === today;
+        if (p.mode === 'date') return t.date === p.date;
+        return t.date.startsWith(p.month);
+      })
+      .filter((t) => p.place === 'all' || t.place === p.place)
+      .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+  }
+  function calcSales(list) {
+    const live = list.filter((t) => !t.voided);
+    const total = live.reduce((sum, t) => sum + t.total, 0);
+    const cash = live.filter((t) => t.method === 'cash').reduce((sum, t) => sum + t.total, 0);
+    const perProduct = new Map();
+    const perDay = new Map();
+    for (const tx of live) {
+      perDay.set(tx.date, (perDay.get(tx.date) ?? 0) + tx.total);
+      for (const item of tx.items) {
+        const key = item.pid === CUSTOM_PID ? CUSTOM_PID + ':' + item.name : item.pid;
+        const row = perProduct.get(key) ?? { name: item.name, qty: 0, amount: 0 };
+        row.qty += item.qty;
+        row.amount += item.price * item.qty;
+        perProduct.set(key, row);
+      }
+    }
+    return {
+      total, cash, perProduct, perDay,
+      items: live.reduce((sum, t) => sum + t.items.reduce((s, i) => s + i.qty, 0), 0),
+      count: live.length,
+      cashless: total - cash,
+      average: live.length > 0 ? Math.round(total / live.length) : 0,
+      discountTotal: live.reduce((sum, t) => sum + t.setDiscount, 0),
+      setTotal: live.reduce((sum, t) => sum + t.setCount, 0),
+    };
+  }
+
+  // ---------- Clipboard / CSV ----------
+  function csvCell(value) {
+    let text = String(value);
+    // Leading = + - @ would be run as a formula by spreadsheets; neutralize it.
+    if (/^[=+\-@]/.test(text)) text = "'" + text;
+    return '"' + text.replace(/"/g, '""') + '"';
+  }
+  function buildCsv(list) {
+    const header = ['レシート番号', '日時', '販売場所', '商品', '点数', 'セット割', '合計', '支払い', '預かり', 'お釣り', '取消'];
+    const rows = [...list].reverse().map((t) => [
+      t.receiptNo, t.at, placeName(t.place),
+      t.items.map((i) => i.name + '×' + i.qty).join(' / '),
+      t.items.reduce((s, i) => s + i.qty, 0), t.setDiscount, t.total,
+      METHOD_LABEL[t.method], t.received, t.change, t.voided ? '取消済み' : '',
+    ]);
+    return [header, ...rows].map((row) => row.map(csvCell).join(',')).join('\n');
+  }
+  // Clipboard writes only work on a click; on failure show the text so it can be copied by hand.
+  function copyText(text, label, successMessage) {
+    ui.fallback = null;
+    const fallback = () => {
+      ui.fallback = { label, text };
+      render();
+      const area = document.getElementById('fallback-area');
+      if (area) { area.focus(); area.select(); }
+      showToast('自動コピーできませんでした。下の欄から手でコピーしてください');
+    };
+    try {
+      if (!navigator.clipboard?.writeText) { fallback(); return; }
+      navigator.clipboard.writeText(text).then(() => { render(); showToast(successMessage); }, fallback);
+    } catch (error) {
+      console.warn('クリップボードへの書き込みに失敗しました', error);
+      fallback();
+    }
+  }
+  function fallbackCard() {
+    if (!ui.fallback) return null;
+    return el('div', { class: 'card' }, [
+      el('label', { class: 'field-label', for: 'fallback-area' }, ui.fallback.label + '（選択してコピーしてください）'),
+      el('textarea', { id: 'fallback-area', readonly: true, onfocus: (event) => event.target.select() }, ui.fallback.text),
+    ]);
+  }
+
+  // ---------- Receipt content (one block list drives screen, text and image) ----------
+  function receiptBlocks(tx, opts) {
+    const s = local.settings;
+    const total = tx.total;
+    const to = opts.to.trim();
+    const blocks = [];
+    if (opts.reissue) blocks.push({ t: 'center', text: '再発行', size: 24, bold: true });
+    blocks.push({ t: 'center', text: s.shopName || 'K-Loulux', size: 34, bold: true });
+    for (const line of [s.address, s.phone, s.sns]) {
+      if (line.trim()) blocks.push({ t: 'center', text: line.trim(), size: 20 });
+    }
+    blocks.push({ t: 'gap', h: 12 });
+    blocks.push({ t: 'center', text: opts.invoice ? '領収書' : 'レシート', size: 30, bold: true });
+    if (opts.invoice && to) blocks.push({ t: 'center', text: /様$/.test(to) ? to : to + ' 様', size: 28 });
+    blocks.push({ t: 'center', text: longDateTime(tx.at), size: 22 });
+    blocks.push({ t: 'center', text: 'No. ' + tx.receiptNo, size: 22 });
+    blocks.push({ t: 'rule' });
+    for (const item of tx.items) {
+      blocks.push({ t: 'pair', l: item.name + ' ×' + item.qty, r: yen(item.price * item.qty), size: 24 });
+    }
+    if (tx.setDiscount > 0) {
+      blocks.push({ t: 'pair', l: 'セット割 ×' + tx.setCount, r: yen(-tx.setDiscount), size: 24 });
+    }
+    blocks.push({ t: 'rule' });
+    blocks.push({ t: 'pair', l: '合計', r: yen(total), size: 40, bold: true });
+    blocks.push({ t: 'pair', l: '', r: '（内消費税等10% ' + yen(tx.tax) + '）', size: 20 });
+    blocks.push({ t: 'rule' });
+    blocks.push({ t: 'pair', l: 'お支払い', r: METHOD_LABEL[tx.method], size: 24 });
+    if (tx.method === 'cash') {
+      blocks.push({ t: 'pair', l: 'お預かり', r: yen(tx.received), size: 24 });
+      blocks.push({ t: 'pair', l: 'お釣り', r: yen(tx.change), size: 24 });
+    }
+    if (opts.invoice) {
+      blocks.push({ t: 'gap', h: 8 });
+      blocks.push({ t: 'center', text: '但し ' + (opts.proviso.trim() || DEFAULT_PROVISO), size: 24 });
+      blocks.push({ t: 'center', text: '上記、正に領収いたしました', size: 22 });
+    }
+    blocks.push({ t: 'rule' });
+    blocks.push({ t: 'pair', l: '販売場所', r: placeName(tx.place), size: 22 });
+    if (s.regNo.trim()) blocks.push({ t: 'center', text: '登録番号 ' + s.regNo.trim(), size: 22 });
+    if (s.message.trim()) {
+      blocks.push({ t: 'gap', h: 8 });
+      blocks.push({ t: 'center', text: s.message.trim(), size: 24 });
+    }
+    if (tx.voided) blocks.push({ t: 'center', text: '（この取引は取消済みです）', size: 22, bold: true });
+    return blocks;
+  }
+  function currentReceiptOpts() {
+    return { invoice: ui.invoice, to: ui.invoiceTo, proviso: ui.proviso, reissue: ui.reissue };
+  }
+
+  // Display width: ASCII and half-width kana count 1, everything else 2.
+  function textWidth(s) {
+    let w = 0;
+    for (const ch of s) {
+      const c = ch.codePointAt(0);
+      w += (c <= 0x7e || (c >= 0xff61 && c <= 0xff9f)) ? 1 : 2;
+    }
+    return w;
+  }
+  function wrapByWidth(s, width) {
+    const lines = [];
+    let cur = '';
+    let curW = 0;
+    for (const ch of s) {
+      const w = textWidth(ch);
+      if (cur && curW + w > width) { lines.push(cur); cur = ''; curW = 0; }
+      cur += ch;
+      curW += w;
+    }
+    lines.push(cur);
+    return lines;
+  }
+  function blocksToText(blocks) {
+    const W = 32;
+    const out = [];
+    for (const b of blocks) {
+      if (b.t === 'gap') out.push('');
+      else if (b.t === 'rule') out.push('-'.repeat(W));
+      else if (b.t === 'center') {
+        for (const line of wrapByWidth(b.text, W)) out.push(' '.repeat(Math.max(0, Math.floor((W - textWidth(line)) / 2))) + line);
+      } else if (b.t === 'pair') {
+        const rw = textWidth(b.r);
+        const lines = wrapByWidth(b.l, Math.max(4, W - rw - 1));
+        lines.forEach((line, i) => {
+          if (i === 0) out.push(line + ' '.repeat(Math.max(1, W - textWidth(line) - rw)) + b.r);
+          else out.push(line);
+        });
+      }
+    }
+    return out.join('\n');
+  }
+
+  function renderPaper(blocks) {
+    return el('div', { class: 'paper', role: 'group', 'aria-label': 'レシートのプレビュー' }, blocks.map((b) => {
+      const style = b.size ? 'font-size:' + (b.size / 26).toFixed(2) + 'em;' + (b.bold ? 'font-weight:700' : '') : '';
+      if (b.t === 'gap') return el('div', { style: 'height:' + (b.h / 26).toFixed(2) + 'em' });
+      if (b.t === 'rule') return el('div', { class: 'r-rule' });
+      if (b.t === 'center') return el('div', { class: 'r-center', style }, b.text);
+      return el('div', { class: 'r-pair', style }, [el('span', { class: 'l' }, b.l), el('span', { class: 'r' }, b.r)]);
+    }));
+  }
+
+  // Draw the receipt on a 576px-wide canvas (58mm thermal paper at 8 dots/mm) and return a PNG blob.
+  const CANVAS_W = 576;
+  const CANVAS_MARGIN = 24;
+  function canvasFont(size, bold) {
+    return (bold ? '700 ' : '400 ') + size + 'px "Zen Kaku Gothic New", sans-serif';
+  }
+  function wrapChars(ctx, text, maxWidth) {
+    const lines = [];
+    let cur = '';
+    for (const ch of String(text)) {
+      if (cur && ctx.measureText(cur + ch).width > maxWidth) { lines.push(cur); cur = ch; } else cur += ch;
+    }
+    lines.push(cur);
+    return lines;
+  }
+  // scale 2 gives a 1152px canvas for sharper PDF printing; the layout is identical.
+  async function renderReceiptCanvas(blocks, scale = 1) {
+    try {
+      await document.fonts.ready;
+      await Promise.all([document.fonts.load(canvasFont(26, false)), document.fonts.load(canvasFont(26, true))]);
+    } catch (error) {
+      console.warn('フォントの読み込みを待てませんでした（代わりのフォントで描きます）', error);
+    }
+    const contentW = CANVAS_W - CANVAS_MARGIN * 2;
+    const probe = document.createElement('canvas').getContext('2d');
+    const ops = [];
+    let y = 40;
+    for (const b of blocks) {
+      if (b.t === 'gap') { y += b.h; continue; }
+      if (b.t === 'rule') { ops.push({ k: 'rule', y: y + 10 }); y += 24; continue; }
+      const font = canvasFont(b.size, b.bold);
+      const lineH = Math.round(b.size * 1.5);
+      probe.font = font;
+      if (b.t === 'center') {
+        for (const line of wrapChars(probe, b.text, contentW)) {
+          ops.push({ k: 'text', text: line, x: CANVAS_W / 2, align: 'center', y: y + b.size, font });
+          y += lineH;
+        }
+      } else {
+        const rightW = b.r ? probe.measureText(b.r).width : 0;
+        const lines = wrapChars(probe, b.l, contentW - rightW - (b.r ? 16 : 0));
+        lines.forEach((line, i) => {
+          ops.push({ k: 'text', text: line, x: CANVAS_MARGIN, align: 'left', y: y + b.size, font });
+          if (i === 0 && b.r) ops.push({ k: 'text', text: b.r, x: CANVAS_W - CANVAS_MARGIN, align: 'right', y: y + b.size, font });
+          y += lineH;
+        });
+      }
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = CANVAS_W * scale;
+    canvas.height = (y + 40) * scale;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(scale, scale);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, CANVAS_W, y + 40);
+    ctx.fillStyle = '#000';
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 2;
+    ctx.textBaseline = 'alphabetic';
+    for (const op of ops) {
+      if (op.k === 'rule') {
+        ctx.setLineDash([8, 6]);
+        ctx.beginPath();
+        ctx.moveTo(CANVAS_MARGIN, op.y);
+        ctx.lineTo(CANVAS_W - CANVAS_MARGIN, op.y);
+        ctx.stroke();
+      } else {
+        ctx.font = op.font;
+        ctx.textAlign = op.align;
+        ctx.fillText(op.text, op.x, op.y);
+      }
+    }
+    return canvas;
+  }
+  function canvasToPngBlob(canvas) {
+    return new Promise((resolve, reject) => {
+      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('PNG 画像を作れませんでした'))), 'image/png');
+    });
+  }
+  async function renderReceiptPng(blocks) {
+    return canvasToPngBlob(await renderReceiptCanvas(blocks, 1));
+  }
+
+  function setReceiptMsg(text) {
+    ui.receiptMsg = text;
+    const node = document.getElementById('receipt-msg');
+    if (node) node.textContent = text;
+  }
+  function showImage(blob) {
+    if (ui.imageUrl) URL.revokeObjectURL(ui.imageUrl);
+    ui.imageUrl = URL.createObjectURL(blob);
+    render();
+  }
+  async function saveReceiptImage(tx) {
+    setReceiptMsg('画像を作っています…');
+    // Ask for the downloads capability right away, inside the click.
+    const downloadsPromise = Promise.resolve()
+      .then(() => window.claude?.use?.('downloads'))
+      .catch((error) => { console.warn('downloads を取得できませんでした', error); return null; });
+    let blob;
+    try {
+      blob = await renderReceiptPng(receiptBlocks(tx, currentReceiptOpts()));
+    } catch (error) {
+      console.warn('レシート画像の作成に失敗しました', error);
+      setReceiptMsg('画像を作れませんでした。「文面をコピー」をお使いください。');
+      return;
+    }
+    const filename = 'K-Loulux_receipt_' + tx.receiptNo + '.png';
+    const dl = await downloadsPromise;
+    if (dl) {
+      try {
+        await dl.save({ filename, data: blob });
+        setReceiptMsg('画像を保存しました（' + filename + '）');
+      } catch (error) {
+        console.warn('画像の保存がキャンセルまたは失敗しました', error);
+        setReceiptMsg('保存をキャンセルしたか、保存できませんでした。もう一度お試しください。');
+      }
+      return;
+    }
+    try {
+      const url = URL.createObjectURL(blob);
+      const link = el('a', { href: url, download: filename });
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } catch (error) {
+      console.warn('<a download> での保存に失敗しました', error);
+    }
+    // A blocked download gives no signal, so always show the image as the last resort.
+    showImage(blob);
+    setReceiptMsg('保存されない場合は、下の画像を長押しして保存してください。');
+  }
+
+  // ---------- Printing ----------
+  // window.print() does nothing inside the claude.ai sandbox, so we make a PDF and let the device print it.
+  function paperById(id) {
+    return PAPER_SIZES.find((p) => p.id === id) ?? PAPER_SIZES[0];
+  }
+  // Place the receipt image on the page (mm) and return the PDF as a Blob. Text stays an image,
+  // so no Japanese font has to be embedded in the PDF.
+  // Hand-written minimal PDF (no library, works offline): one page holding one JPEG image.
+  // Pure function (no DOM) so it can be tested on its own.
+  function buildPdfBytes(jpegBytes, pxW, pxH, paper) {
+    const MM = 72 / 25.4;                       // 1mm in PDF points
+    const ratio = pxH / pxW;
+    let imgW = paper.printW;
+    let imgH = imgW * ratio;
+    let pageH = imgH + paper.marginY * 2;
+    let x = paper.marginX;
+    if (paper.id === 'a4') {
+      pageH = 297;
+      const maxH = pageH - paper.marginY * 2;
+      if (imgH > maxH) { imgH = maxH; imgW = imgH / ratio; }   // shrink so it fits on one page
+      x = (paper.pageW - imgW) / 2;
+    }
+    const yFromTop = paper.marginY;
+    const n = (v) => v.toFixed(2);
+    // PDF's origin is bottom-left, so flip the vertical position.
+    const content = 'q ' + n(imgW * MM) + ' 0 0 ' + n(imgH * MM) + ' ' + n(x * MM) + ' ' + n((pageH - yFromTop - imgH) * MM) + ' cm /Im0 Do Q';
+
+    const encoder = new TextEncoder();            // all text parts are ASCII
+    const chunks = [];
+    const offsets = [];                           // byte offset of "n 0 obj", index = n - 1
+    let length = 0;
+    const push = (data) => {
+      const bytes = typeof data === 'string' ? encoder.encode(data) : data;
+      chunks.push(bytes);
+      length += bytes.length;
+    };
+    const beginObject = (num) => { offsets[num - 1] = length; push(num + ' 0 obj\n'); };
+
+    push(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a, 0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a])); // %PDF-1.4 + binary marker
+    beginObject(1); push('<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+    beginObject(2); push('<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n');
+    beginObject(3);
+    push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + n(paper.pageW * MM) + ' ' + n(pageH * MM) + '] '
+      + '/Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n');
+    beginObject(4);
+    push('<< /Type /XObject /Subtype /Image /Width ' + pxW + ' /Height ' + pxH
+      + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' + jpegBytes.length + ' >>\nstream\n');
+    push(jpegBytes);
+    push('\nendstream\nendobj\n');
+    beginObject(5);
+    push('<< /Length ' + content.length + ' >>\nstream\n' + content + '\nendstream\nendobj\n');
+
+    const xrefOffset = length;
+    let xref = 'xref\n0 6\n0000000000 65535 f \n';
+    for (const offset of offsets) xref += String(offset).padStart(10, '0') + ' 00000 n \n';
+    push(xref + 'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + xrefOffset + '\n%%EOF\n');
+
+    const out = new Uint8Array(length);
+    let pos = 0;
+    for (const chunk of chunks) { out.set(chunk, pos); pos += chunk.length; }
+    return out;
+  }
+  async function buildPdfBlob(canvas, paper) {
+    const jpeg = await new Promise((resolve, reject) => {
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('JPEG 画像を作れませんでした'))), 'image/jpeg', 0.92);
+    });
+    const bytes = buildPdfBytes(new Uint8Array(await jpeg.arrayBuffer()), canvas.width, canvas.height, paper);
+    return new Blob([bytes], { type: 'application/pdf' });
+  }
+  async function makeAndSavePdf(tx) {
+    const paper = paperById(local.paper);
+    setReceiptMsg('印刷用PDFを作っています…');
+    // Ask for the downloads capability right away, inside the click.
+    const downloadsPromise = Promise.resolve()
+      .then(() => window.claude?.use?.('downloads'))
+      .catch((error) => { console.warn('downloads を取得できませんでした', error); return null; });
+    let blob;
+    try {
+      const canvas = await renderReceiptCanvas(receiptBlocks(tx, currentReceiptOpts()), 2);
+      blob = await buildPdfBlob(canvas, paper);
+    } catch (error) {
+      console.warn('印刷用PDFの作成に失敗しました', error);
+      setReceiptMsg('印刷用PDFを作れませんでした。画像で保存から印刷してください');
+      return;
+    }
+    const filename = 'K-Loulux_receipt_' + tx.receiptNo + '.pdf';
+    const guide = '保存したPDFを開いて、共有→プリント（または プリンターのアプリ）で印刷してください';
+    const dl = await downloadsPromise;
+    if (dl) {
+      try {
+        await dl.save({ filename, data: blob });
+        setReceiptMsg(guide);
+      } catch (error) {
+        console.warn('PDFの保存がキャンセルまたは失敗しました', error);
+        setReceiptMsg('保存をキャンセルしたか、保存できませんでした。もう一度お試しください。');
+      }
+      return;
+    }
+    try {
+      const url = URL.createObjectURL(blob);
+      const link = el('a', { href: url, download: filename });
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      setReceiptMsg(guide + '（保存されない場合は「画像で保存」をお使いください）');
+    } catch (error) {
+      console.warn('<a download> でのPDF保存に失敗しました', error);
+      setReceiptMsg('PDFを保存できませんでした。画像で保存から印刷してください');
+    }
+  }
+  // Web-app version only: open the device print screen right away for the on-screen receipt.
+  // Receipt paper uses the full page width with padding (page margin 0); A4 puts an 80mm receipt top-centre.
+  function printNow() {
+    const paper = paperById(local.paper);
+    let style = document.getElementById('print-page-style');
+    if (!style) {
+      style = el('style', { id: 'print-page-style' });
+      document.head.append(style);
+    }
+    const isA4 = paper.id === 'a4';
+    style.textContent = isA4
+      ? '@page { size: A4; margin: 10mm; }'
+      : '@page { size: ' + paper.pageW + 'mm auto; margin: 0; }';
+    const root = document.documentElement.style;
+    root.setProperty('--print-w', paper.printW + 'mm');
+    root.setProperty('--print-padx', (isA4 ? 0 : (paper.pageW - paper.printW) / 2) + 'mm');
+    root.setProperty('--print-pady', (isA4 ? 0 : paper.marginY) + 'mm');
+    try {
+      window.print();
+      setReceiptMsg('印刷画面を開きました（用紙：' + paper.label + '）。用紙は設定画面で変えられます。');
+    } catch (error) {
+      console.warn('印刷画面を開けませんでした', error);
+      setReceiptMsg('印刷画面を開けませんでした。画像で保存から印刷してください');
+    }
+  }
+  function openPrintDialog(tx) {
+    const radios = el('fieldset', { style: 'border:0;padding:0;margin:0.5rem 0 0' }, [
+      el('legend', { class: 'field-label' }, '用紙サイズ'),
+      ...PAPER_SIZES.map((paper) => el('label', { class: 'check-row' }, [
+        el('input', {
+          type: 'radio', name: 'paper', value: paper.id, checked: local.paper === paper.id,
+          onchange: () => { local.paper = paper.id; save(); },
+        }),
+        el('span', {}, paper.label),
+      ])),
+    ]);
+    openDialog({
+      title: '印刷',
+      body: '印刷用のPDFを作って保存します。保存したPDFを開き、端末の「プリント」やプリンターのアプリで印刷してください。',
+      content: radios,
+      okLabel: 'PDFを作って保存',
+      onOk: () => { void makeAndSavePdf(tx); },
+    });
+  }
+
+  function openReceipt(id, reissue, backView) {
+    ui.receiptId = id;
+    ui.reissue = reissue;
+    ui.backView = backView;
+    ui.invoice = false;
+    ui.invoiceTo = '';
+    ui.receiptMsg = '';
+    if (ui.imageUrl) { URL.revokeObjectURL(ui.imageUrl); ui.imageUrl = ''; }
+    setView('receipt');
+  }
+
+  // ---------- Toast and dialog ----------
+  let toastTimer = 0;
+  function showToast(message) {
+    const toast = document.getElementById('toast');
+    toast.textContent = message;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toast.textContent = ''; }, 3500);
+  }
+  // In-page confirm dialog (window.confirm is not available).
+  function openDialog({ title, body, okLabel, danger, onOk, content, extra = [] }) {
+    const previousFocus = document.activeElement;
+    const close = () => {
+      overlay.remove();
+      document.removeEventListener('keydown', onKey);
+      if (previousFocus && previousFocus.isConnected) previousFocus.focus();
+    };
+    const onKey = (event) => { if (event.key === 'Escape') close(); };
+    const cancelButton = el('button', { class: 'btn', type: 'button', onclick: close }, 'やめる');
+    const okButton = el('button', {
+      class: 'btn ' + (danger ? 'danger' : 'primary'), type: 'button',
+      onclick: () => { close(); onOk(); },
+    }, okLabel);
+    const extraButtons = extra.map((item) => el('button', {
+      class: 'btn', type: 'button', onclick: () => { close(); item.onClick(); },
+    }, item.label));
+    const overlay = el('div', { class: 'overlay' }, el('div', {
+      class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': title,
+    }, [
+      el('h2', {}, title),
+      el('p', { style: 'margin:0' }, body),
+      content,
+      el('div', { class: 'actions' }, [cancelButton, ...extraButtons, okButton]),
+    ]));
+    overlay.addEventListener('click', (event) => { if (event.target === overlay) close(); });
+    document.addEventListener('keydown', onKey);
+    document.body.append(overlay);
+    cancelButton.focus();
+  }
+
+  // ---------- Rendering ----------
+  const TAB_DEFS = [['register', 'レジ'], ['sales', '売上'], ['settings', '設定']];
+  const VIEW_NAMES = ['register', 'checkout', 'receipt', 'sales', 'settings'];
+
+  function setView(view) {
+    ui.view = view;
+    ui.fallback = null;
+    render();
+    window.scrollTo(0, 0);
+  }
+  function showFatal(error) {
+    console.error('画面の描画に失敗しました', error);
+    const box = document.getElementById('fatal');
+    box.textContent = '画面の表示でエラーが出ました。再読み込みしてください（記録は端末に残っています）。';
+    box.hidden = false;
+  }
+  // Re-render the active view but keep keyboard focus on the same control.
+  function render() {
+    pendingRender = false;
+    try {
+      const focusKey = document.activeElement?.dataset?.focus;
+      renderTabs();
+      for (const name of VIEW_NAMES) document.getElementById('view-' + name).hidden = ui.view !== name;
+      if (ui.view === 'register') renderRegister();
+      if (ui.view === 'checkout') renderCheckout();
+      if (ui.view === 'receipt') renderReceipt();
+      if (ui.view === 'sales') renderSales();
+      if (ui.view === 'settings') renderSettings();
+      renderBottomBar();
+      renderStatus();
+      document.getElementById('fatal').hidden = true;
+      ensureMonthSub(visibleMonth());
+      if (focusKey) document.querySelector('[data-focus="' + focusKey + '"]')?.focus();
+    } catch (error) {
+      showFatal(error);
+    }
+  }
+  // db pushes must not rebuild the screen while someone is typing in a field.
+  function renderSafe() {
+    const active = document.activeElement;
+    if (active && ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName) && document.getElementById('main').contains(active)) {
+      pendingRender = true;
+      return;
+    }
+    render();
+  }
+  function commit() {
+    save();
+    render();
+  }
+
+  function renderStatus() {
+    const node = document.getElementById('status-line');
+    if (!node) return;
+    const parts = [];
+    const pending = pendingTxCount();
+    if (pending > 0 && dbMode !== 'none') parts.push('未送信 ' + pending + '件');
+    // The web-app version has no db by design, so "not connected" would only confuse.
+    if (dbTimedOut && !IS_EXTERNAL) parts.push('保存先につながっていません（この端末には保存されています）');
+    if (!storageOk) parts.push('この端末に保存できません。画面を閉じるとデータが消えます。');
+    node.textContent = parts.join('　');
+    node.hidden = parts.length === 0;
+  }
+
+  function tabFor(view) {
+    if (view === 'receipt') return ui.backView === 'sales' ? 'sales' : 'register';
+    return view === 'checkout' ? 'register' : view;
+  }
+  function renderTabs() {
+    const current = tabFor(ui.view);
+    const nav = document.getElementById('tabs');
+    nav.replaceChildren(...TAB_DEFS.map(([view, label]) => el('button', {
+      type: 'button', 'aria-current': view === current ? 'page' : false, 'data-focus': 'tab-' + view,
+      onclick: () => setView(view),
+    }, label)));
+  }
+
+  function renderBottomBar() {
+    const bar = document.getElementById('bottom-bar');
+    const show = ui.view === 'register';
+    bar.hidden = !show;
+    if (!show) return;
+    const calc = calcCart(local.cart);
+    bar.replaceChildren(
+      el('div', { class: 'total' }, [el('span', { class: 'visually-hidden' }, '合計 '), yen(calc.total)]),
+      el('button', {
+        class: 'btn primary', type: 'button', disabled: calc.count === 0, 'data-focus': 'bar-checkout',
+        onclick: goCheckout,
+      }, '会計へ'),
+    );
+  }
+  function goCheckout() {
+    if (calcCart(local.cart).count === 0) return;
+    ui.received = '';
+    setView('checkout');
+  }
+
+  function selectEl(id, options, current, onChange) {
+    const select = el('select', { id, onchange: (event) => onChange(event.target.value) },
+      options.map(([value, label]) => el('option', { value }, label)));
+    select.value = current;
+    return select;
+  }
+
+  function renderRegister() {
+    const calc = calcCart(local.cart);
+    const root = document.getElementById('view-register');
+
+    const placeBar = el('div', { class: 'place-bar' }, [
+      el('label', { for: 'place-select' }, 'いまの販売場所'),
+      selectEl('place-select', local.settings.places.map((p) => [p.id, p.name]), currentPlace().id, (value) => {
+        local.placeId = value;
+        save();
+        showToast('販売場所：' + placeName(value));
+      }),
+    ]);
+
+    const groups = el('div', { class: 'products' });
+    const visible = sortProducts(local.products.filter((p) => !p.hidden));
+    const categories = [...new Set(visible.map((p) => p.category))];
+    for (const category of categories) {
+      groups.append(
+        el('h3', {}, category),
+        el('div', { class: 'product-grid' }, visible.filter((p) => p.category === category).map((p) => {
+          const inCart = local.cart.find((c) => c.id === p.id && !c.custom)?.qty ?? 0;
+          const stockText = p.stock === null ? '' : '在庫 ' + p.stock;
+          return el('button', {
+            class: 'product', type: 'button', 'data-focus': 'p-' + p.id,
+            'aria-label': p.name + ' ' + yen(p.price) + (stockText ? ' ' + stockText : '') + (inCart ? ' カートに' + inCart + '個' : ''),
+            onclick: () => addToCart(p.id),
+          }, [
+            inCart > 0 ? el('span', { class: 'in-cart', 'aria-hidden': 'true' }, inCart) : null,
+            el('span', { class: 'name' }, p.name),
+            el('span', { class: 'price' }, yen(p.price)),
+            p.stock === null ? el('span', { class: 'stock' }, '') : el('span', { class: 'stock' + (p.stock < 0 ? ' neg' : '') }, stockText),
+          ]);
+        })),
+      );
+    }
+    if (visible.length === 0) groups.append(el('p', { class: 'empty' }, '表示する商品がありません。設定で追加するか、非表示を外してください。'));
+
+    const freeForm = el('form', {
+      class: 'free-form',
+      onsubmit: (event) => { event.preventDefault(); addFreeItem(); },
+    }, [
+      el('label', { for: 'free-name' }, [el('span', {}, '名前（オーダー品・送料など）'), el('input', {
+        id: 'free-name', type: 'text', autocomplete: 'off', value: ui.freeName,
+        oninput: (event) => { ui.freeName = event.target.value; },
+      })]),
+      el('label', { for: 'free-amount' }, [el('span', {}, '金額（円）'), el('input', {
+        id: 'free-amount', type: 'number', inputmode: 'numeric', min: '0', step: '1', value: ui.freeAmount,
+        oninput: (event) => { ui.freeAmount = event.target.value; },
+      })]),
+      el('button', { class: 'btn', type: 'submit' }, 'カートに入れる'),
+    ]);
+    groups.append(el('h3', {}, '自由金額'), el('div', { class: 'card' }, freeForm));
+
+    const cartBody = calc.lines.length === 0
+      ? el('p', { class: 'empty' }, '商品ボタンを押すとここに入ります。')
+      : el('div', {}, [
+          ...calc.lines.map((l) => el('div', { class: 'cart-line' }, [
+            el('div', { class: 'name' }, l.name),
+            el('div', { class: 'amount' }, yen(l.sub)),
+            el('div', { class: 'controls' }, [
+              el('button', { class: 'btn small', type: 'button', 'aria-label': l.name + 'を1つ減らす', 'data-focus': 'minus-' + l.id, onclick: () => changeQty(l.id, -1) }, '−'),
+              el('span', { class: 'qty', 'aria-label': '数量' }, l.qty),
+              el('button', { class: 'btn small', type: 'button', 'aria-label': l.name + 'を1つ増やす', 'data-focus': 'plus-' + l.id, onclick: () => changeQty(l.id, 1) }, '+'),
+              el('span', { class: 'muted amount' }, '@' + yen(l.price)),
+              el('span', { class: 'grow' }),
+              el('button', { class: 'btn small', type: 'button', 'aria-label': l.name + 'を削除', onclick: () => removeLine(l.id) }, '削除'),
+            ]),
+          ])),
+          calc.sets > 0
+            ? el('div', { class: 'discount-line' }, [
+                el('span', {}, 'セット割 −' + yen(local.settings.setAmount) + ' ×' + calc.sets),
+                el('span', { class: 'amount' }, '−' + yen(calc.discount)),
+              ])
+            : null,
+        ]);
+
+    const cart = el('aside', { class: 'cart card', 'aria-label': 'カート' }, [
+      el('div', { class: 'row' }, [
+        el('h2', { class: 'grow' }, 'カート（' + calc.count + '点）'),
+        el('button', {
+          class: 'btn small', type: 'button', disabled: calc.count === 0, 'data-focus': 'clear-cart',
+          onclick: () => openDialog({
+            title: 'カートを空にしますか', body: 'カートの中身をすべて消します。', okLabel: '空にする', danger: true, onOk: clearCart,
+          }),
+        }, '全クリア'),
+      ]),
+      cartBody,
+      el('div', { class: 'cart-foot' }, [
+        el('div', { class: 'total-label' }, '合計'),
+        el('div', { class: 'total' }, yen(calc.total)),
+        el('button', { class: 'btn primary', type: 'button', disabled: calc.count === 0, 'data-focus': 'cart-checkout', onclick: goCheckout }, '会計へ'),
+      ]),
+    ]);
+
+    root.replaceChildren(placeBar, el('div', { class: 'register' }, [el('div', {}, groups), cart]));
+  }
+
+  function renderCheckout() {
+    const calc = calcCart(local.cart);
+    const root = document.getElementById('view-checkout');
+    if (calc.count === 0) {
+      root.replaceChildren(el('div', { class: 'checkout' }, [
+        el('p', { class: 'empty' }, 'カートが空です。'),
+        el('button', { class: 'btn', type: 'button', onclick: () => setView('register') }, 'レジに戻る'),
+      ]));
+      return;
+    }
+
+    const methodButtons = Object.keys(METHOD_LABEL).map((method) => el('button', {
+      class: 'btn', type: 'button', 'aria-pressed': ui.method === method ? 'true' : 'false', 'data-focus': 'method-' + method,
+      onclick: () => { ui.method = method; render(); },
+    }, METHOD_LABEL[method]));
+
+    const cashPart = ui.method === 'cash'
+      ? el('div', { class: 'card' }, [
+          el('label', { class: 'field-label', for: 'received' }, '預かり額（円）'),
+          el('input', {
+            id: 'received', type: 'text', inputmode: 'numeric', autocomplete: 'off', value: ui.received, 'data-focus': 'received',
+            oninput: (event) => {
+              ui.received = event.target.value.replace(/[^0-9]/g, '').slice(0, 9);
+              if (event.target.value !== ui.received) event.target.value = ui.received;
+              updateCheckoutDerived();
+            },
+          }),
+          el('div', { class: 'quick-buttons', style: 'margin-top:0.5rem' }, [
+            ...[1000, 5000, 10000].map((amount) => el('button', {
+              class: 'btn', type: 'button', 'data-focus': 'quick-' + amount,
+              onclick: () => { ui.received = String(amount); render(); },
+            }, yen(amount))),
+            el('button', {
+              class: 'btn', type: 'button', 'data-focus': 'quick-exact',
+              onclick: () => { ui.received = String(calc.total); render(); },
+            }, 'ちょうど'),
+          ]),
+          el('div', { class: 'change-box', style: 'margin-top:0.75rem' }, [
+            el('div', { class: 'total-label', id: 'change-label' }),
+            el('div', { class: 'total', id: 'change-value', 'aria-live': 'polite' }),
+          ]),
+        ])
+      : el('p', { class: 'card muted', style: 'margin:0' }, 'キャッシュレス（Square / PayPay など）で受け取ったら、そのまま確定してください。ここでは「キャッシュレスで受け取った」と記録するだけです。');
+
+    root.replaceChildren(el('div', { class: 'checkout' }, [
+      el('div', { class: 'card' }, [
+        el('h2', {}, '会計（' + currentPlace().name + '）'),
+        ...calc.lines.map((l) => el('div', { class: 'row' }, [
+          el('span', { class: 'grow' }, l.name + ' ×' + l.qty),
+          el('span', { class: 'amount' }, yen(l.sub)),
+        ])),
+        calc.sets > 0
+          ? el('div', { class: 'discount-line' }, [
+              el('span', {}, 'セット割 −' + yen(local.settings.setAmount) + ' ×' + calc.sets),
+              el('span', { class: 'amount' }, '−' + yen(calc.discount)),
+            ])
+          : null,
+        el('div', { class: 'total-label' }, '合計'),
+        el('div', { class: 'total' }, yen(calc.total)),
+      ]),
+      el('div', { class: 'method-buttons', role: 'group', 'aria-label': '支払い方法' }, methodButtons),
+      cashPart,
+      el('div', { class: 'row' }, [
+        el('button', { class: 'btn', type: 'button', onclick: () => setView('register') }, 'カートに戻る'),
+        el('button', { class: 'btn primary grow', id: 'confirm-btn', type: 'button', style: 'min-height:3.5rem;font-size:1.2rem', onclick: confirmCheckout }, '会計を確定'),
+      ]),
+    ]));
+    updateCheckoutDerived();
+  }
+
+  // Update only the change display and confirm button so typing keeps its focus.
+  function updateCheckoutDerived() {
+    const calc = calcCart(local.cart);
+    const confirmButton = document.getElementById('confirm-btn');
+    if (confirmButton) confirmButton.disabled = !canConfirm(calc);
+    const label = document.getElementById('change-label');
+    const value = document.getElementById('change-value');
+    if (!label || !value) return;
+    const short = calc.total - receivedAmount();
+    if (short > 0) {
+      label.textContent = ui.received === '' ? 'お釣り（預かり額を入れてください）' : '預かり額が足りません。あと';
+      value.textContent = ui.received === '' ? '—' : yen(short);
+      value.className = 'total neg';
+    } else {
+      label.textContent = 'お釣り';
+      value.textContent = yen(-short);
+      value.className = 'total';
+    }
+  }
+
+  function renderReceipt() {
+    const root = document.getElementById('view-receipt');
+    const tx = local.txs[ui.receiptId];
+    if (!tx) {
+      root.replaceChildren(el('div', { class: 'receipt-screen' }, [
+        el('p', { class: 'empty' }, 'レシートが見つかりません。'),
+        el('button', { class: 'btn', type: 'button', onclick: () => setView('register') }, 'レジに戻る'),
+      ]));
+      return;
+    }
+    const holder = el('div', { id: 'paper-holder' });
+    const drawPaper = () => holder.replaceChildren(renderPaper(receiptBlocks(tx, currentReceiptOpts())));
+    drawPaper();
+
+    const invoiceFields = ui.invoice
+      ? el('div', { class: 'field-grid', style: 'margin-top:0.5rem' }, [
+          el('label', { for: 'invoice-to' }, [el('span', {}, '宛名（〜様）'), el('input', {
+            id: 'invoice-to', type: 'text', autocomplete: 'off', value: ui.invoiceTo,
+            oninput: (event) => { ui.invoiceTo = event.target.value; drawPaper(); },
+          })]),
+          el('label', { for: 'invoice-proviso' }, [el('span', {}, '但し書き'), el('input', {
+            id: 'invoice-proviso', type: 'text', autocomplete: 'off', value: ui.proviso,
+            oninput: (event) => { ui.proviso = event.target.value; drawPaper(); },
+          })]),
+        ])
+      : null;
+
+    root.replaceChildren(el('div', { class: 'receipt-screen' }, [
+      el('div', { class: 'card' }, [
+        el('label', { class: 'check-row' }, [
+          el('input', {
+            type: 'checkbox', checked: ui.invoice, 'data-focus': 'invoice-toggle',
+            onchange: (event) => { ui.invoice = event.target.checked; render(); },
+          }),
+          el('span', {}, '領収書にする'),
+        ]),
+        invoiceFields,
+      ]),
+      holder,
+      el('p', { class: 'muted', id: 'receipt-msg', role: 'status', style: 'margin:0;text-align:center' }, ui.receiptMsg),
+      ui.imageUrl ? el('img', { class: 'receipt-image', src: ui.imageUrl, alt: 'レシートの画像（長押しで保存できます）' }) : null,
+      el('div', { class: 'row' }, [
+        el('button', { class: 'btn primary grow', type: 'button', 'data-focus': 'print', onclick: () => (IS_EXTERNAL ? printNow() : openPrintDialog(tx)) }, '印刷'),
+        el('button', { class: 'btn grow', type: 'button', 'data-focus': 'save-image', onclick: () => { void saveReceiptImage(tx); } }, '画像で保存'),
+        el('button', {
+          class: 'btn grow', type: 'button', 'data-focus': 'copy-receipt',
+          onclick: () => copyText(blocksToText(receiptBlocks(tx, currentReceiptOpts())), 'レシートの文面', 'レシートの文面をコピーしました'),
+        }, '文面をコピー'),
+      ]),
+      el('button', {
+        class: 'btn', type: 'button', style: 'width:100%',
+        onclick: () => setView(ui.reissue ? ui.backView : 'register'),
+      }, ui.reissue ? '戻る' : '次のお客さま'),
+      fallbackCard(),
+    ]));
+  }
+
+  function progressBar(label, goal, actual) {
+    const percent = goal > 0 ? Math.min(100, Math.floor((actual / goal) * 100)) : 0;
+    const remaining = goal - actual;
+    return el('div', { style: 'margin-top:0.75rem' }, [
+      el('div', { class: 'row' }, [
+        el('span', { class: 'grow' }, label + ' ' + yen(goal)),
+        el('span', { class: 'amount' }, percent + '%' + (remaining > 0 ? '（あと ' + yen(remaining) + '）' : '（達成）')),
+      ]),
+      el('div', {
+        class: 'bar-track', role: 'progressbar', 'aria-label': label + 'への進み具合',
+        'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(percent),
+      }, el('div', { class: 'bar-fill' + (remaining <= 0 ? ' done' : ''), style: 'width:' + percent + '%' })),
+    ]);
+  }
+
+  function renderSales() {
+    const root = document.getElementById('view-sales');
+    const p = ui.period;
+    const list = periodTxs();
+    const sales = calcSales(list);
+    const stat = (label, value) => el('div', { class: 'card stat' }, [
+      el('div', { class: 'label' }, label), el('div', { class: 'value' }, value),
+    ]);
+
+    const modeButtons = [['today', '今日'], ['date', '日付'], ['month', '月']].map(([mode, label]) => el('button', {
+      class: 'btn', type: 'button', 'aria-pressed': p.mode === mode ? 'true' : 'false', 'data-focus': 'mode-' + mode,
+      onclick: () => { p.mode = mode; render(); },
+    }, label));
+
+    let periodControl = null;
+    if (p.mode === 'date') {
+      periodControl = el('label', { for: 'period-date' }, [el('span', {}, '日付'), el('input', {
+        id: 'period-date', type: 'date', value: p.date, 'data-focus': 'period-date',
+        onchange: (event) => { if (event.target.value) { p.date = event.target.value; render(); } },
+      })]);
+    } else if (p.mode === 'month') {
+      periodControl = el('div', { class: 'row' }, [
+        el('button', { class: 'btn small', type: 'button', 'aria-label': '前の月', 'data-focus': 'month-prev', onclick: () => { p.month = shiftMonth(p.month, -1); render(); } }, '＜'),
+        el('strong', { class: 'grow', style: 'text-align:center' }, monthLabel(p.month)),
+        el('button', { class: 'btn small', type: 'button', 'aria-label': '次の月', 'data-focus': 'month-next', onclick: () => { p.month = shiftMonth(p.month, 1); render(); } }, '＞'),
+      ]);
+    } else {
+      periodControl = el('p', { class: 'muted', style: 'margin:0' }, '今日（' + localDateString() + '）');
+    }
+    const placeFilter = el('label', { for: 'place-filter' }, [el('span', {}, '販売場所'), selectEl(
+      'place-filter', [['all', 'すべて'], ...local.settings.places.map((pl) => [pl.id, pl.name])], p.place,
+      (value) => { p.place = value; render(); },
+    )]);
+
+    const goalPlace = p.place !== 'all' ? placeById(p.place) : null;
+    const goalCard = goalPlace && goalPlace.goal > 0
+      ? el('div', { class: 'card' }, [
+          el('h2', {}, '目標への進み具合（' + goalPlace.name + '）'),
+          progressBar('目標', goalPlace.goal, sales.total),
+          goalPlace.breakeven > 0 ? progressBar('損益分岐', goalPlace.breakeven, sales.total) : null,
+        ])
+      : null;
+
+    let cashCard = null;
+    if (p.mode === 'today') {
+      // Physical cash is shared by every place, so ignore the place filter here.
+      const todayCash = Object.values(local.txs)
+        .filter((t) => t.date === localDateString() && !t.voided && t.method === 'cash')
+        .reduce((sum, t) => sum + t.total, 0);
+      cashCard = el('div', { class: 'card' }, [
+        el('div', { class: 'total-label' }, 'レジにあるはずの現金（釣り銭準備金 ' + yen(local.settings.float) + ' ＋ 今日の現金計）'),
+        el('div', { class: 'total' }, yen(local.settings.float + todayCash)),
+      ]);
+    }
+
+    let dailyCard = null;
+    if (p.mode === 'month') {
+      const days = [...sales.perDay.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+      const max = Math.max(1, ...days.map(([, v]) => v));
+      dailyCard = el('div', { class: 'card' }, [
+        el('h2', {}, '日別の売上'),
+        days.length === 0
+          ? el('p', { class: 'empty' }, 'この月の売上はまだありません。')
+          : el('div', {}, days.map(([date, value]) => el('div', { class: 'day-bar' }, [
+              el('span', { class: 'muted' }, Number(date.slice(5, 7)) + '/' + Number(date.slice(8, 10))),
+              el('div', { class: 'bar-track' }, el('div', { class: 'bar-fill', style: 'width:' + Math.max(1, Math.round((value / max) * 100)) + '%' })),
+              el('span', { class: 'amount' }, yen(value)),
+            ]))),
+      ]);
+    }
+
+    const productRows = [...sales.perProduct.values()].sort((a, b) => b.amount - a.amount);
+    const productTable = productRows.length === 0
+      ? el('p', { class: 'empty' }, 'まだ売れていません。')
+      : el('table', {}, [
+          el('thead', {}, el('tr', {}, [el('th', {}, '商品'), el('th', { class: 'num' }, '数'), el('th', { class: 'num' }, '金額')])),
+          el('tbody', {}, [
+            ...productRows.map((row) => el('tr', {}, [
+              el('td', {}, row.name), el('td', { class: 'num' }, row.qty), el('td', { class: 'num' }, yen(row.amount)),
+            ])),
+            sales.discountTotal > 0
+              ? el('tr', {}, [el('td', {}, 'セット割 ×' + sales.setTotal), el('td', { class: 'num' }, ''), el('td', { class: 'num' }, '−' + yen(sales.discountTotal))])
+              : null,
+          ]),
+        ]);
+
+    const txList = list.length === 0
+      ? el('p', { class: 'empty' }, '取引はまだありません。')
+      : el('div', {}, list.map((t) => el('div', { class: 'tx' + (t.voided ? ' voided' : '') }, [
+          el('div', { class: 'head' }, [
+            el('span', { class: 'muted' }, shortDateTime(t.at) + '　' + METHOD_LABEL[t.method] + '　' + placeName(t.place) + (t.voided ? '　取消済み' : '')),
+            el('strong', { class: 'amount' }, yen(t.total)),
+          ]),
+          el('div', { class: 'desc' }, t.items.map((i) => i.name + '×' + i.qty).join('、') + (t.setCount > 0 ? '（セット割 ×' + t.setCount + '）' : '')),
+          el('div', { class: 'muted' }, 'No. ' + t.receiptNo),
+          el('div', { class: 'row' }, [
+            el('button', {
+              class: 'btn small', type: 'button', 'data-focus': 'receipt-' + t.id,
+              'aria-label': shortDateTime(t.at) + ' ' + yen(t.total) + ' のレシートを表示',
+              onclick: () => openReceipt(t.id, true, 'sales'),
+            }, 'レシート'),
+            t.voided ? null : el('button', {
+              class: 'btn small danger', type: 'button', 'data-focus': 'cancel-' + t.id,
+              'aria-label': shortDateTime(t.at) + ' ' + yen(t.total) + ' の取引を取消',
+              onclick: () => openDialog({
+                title: 'この取引を取り消しますか',
+                body: shortDateTime(t.at) + '　' + yen(t.total) + '（' + METHOD_LABEL[t.method] + '）。売上から外し、在庫を戻します。記録は「取消済み」として残ります。',
+                okLabel: '取り消す', danger: true, onOk: () => voidTransaction(t.id),
+              }),
+            }, '取消'),
+          ]),
+        ])));
+
+    root.replaceChildren(el('div', { class: 'settings wide' }, [
+      el('div', { class: 'card' }, [
+        el('div', { class: 'segmented', role: 'group', 'aria-label': '期間' }, modeButtons),
+        el('div', { class: 'filters' }, [periodControl, placeFilter]),
+      ]),
+      el('div', { class: 'stats' }, [
+        stat('売上合計', yen(sales.total)),
+        stat('客数（件数）', sales.count + '件'),
+        stat('点数', sales.items + '点'),
+        stat('客単価', yen(sales.average)),
+        stat('現金計', yen(sales.cash)),
+        stat('キャッシュレス計', yen(sales.cashless)),
+      ]),
+      goalCard,
+      cashCard,
+      IS_EXTERNAL && p.mode === 'today' && list.length > 0
+        ? el('div', { class: 'card row' }, [
+            el('span', { class: 'grow' }, '閉店後は、売上をファイルに書き出しておくと安心です。'),
+            el('button', { class: 'btn', type: 'button', 'data-focus': 'backup-today', onclick: () => { void exportBackup(); } }, '今日の売上をバックアップ'),
+          ])
+        : null,
+      dailyCard,
+      el('div', { class: 'card' }, [el('h2', {}, '商品別'), productTable]),
+      el('div', { class: 'card' }, [
+        el('div', { class: 'row' }, [
+          el('h2', { class: 'grow', style: 'margin:0' }, '取引一覧（新しい順）'),
+          el('button', {
+            class: 'btn', type: 'button', 'data-focus': 'copy-csv',
+            onclick: () => copyText(buildCsv(list), '売上データ（CSV）', '売上をコピーしました（' + list.length + '件）'),
+          }, '売上をコピー'),
+        ]),
+        txList,
+      ]),
+      fallbackCard(),
+    ]));
+  }
+
+  // ---------- Backup (export / import) ----------
+  const BACKUP_FORMAT = 'kloulux-backup';
+  function backupFilename() {
+    const d = new Date();
+    return 'K-Loulux_backup_' + d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + '-' + pad2(d.getHours()) + pad2(d.getMinutes()) + '.json';
+  }
+  async function exportBackup() {
+    // Ask for downloads inside the click, before any await.
+    const downloadsPromise = Promise.resolve()
+      .then(() => window.claude?.use?.('downloads'))
+      .catch((error) => { console.warn('downloads を取得できませんでした', error); return null; });
+    const json = JSON.stringify({
+      format: BACKUP_FORMAT, version: 1, exportedAt: localDateTimeString(),
+      products: local.products.map(productDoc), settings: local.settings,
+      transactions: Object.values(local.txs),   // includes voided ones
+    }, null, 1);
+    const blob = new Blob([json], { type: 'application/json' });
+    const filename = backupFilename();
+    const dl = await downloadsPromise;
+    if (dl) {
+      try {
+        await dl.save({ filename, data: blob });
+        showToast('バックアップを保存しました（' + filename + '）');
+      } catch (error) {
+        console.warn('バックアップの保存がキャンセルまたは失敗しました', error);
+        showToast('保存をキャンセルしたか、保存できませんでした');
+      }
+      return;
+    }
+    if (!IS_EXTERNAL) {
+      // The sandbox may silently block <a download>, so also offer the text for manual copying.
+      ui.fallback = { label: 'バックアップ（JSON）', text: json };
+      render();
+      showToast('自動で保存できませんでした。下の欄をコピーして保管してください');
+      return;
+    }
+    try {
+      const url = URL.createObjectURL(blob);
+      const link = el('a', { href: url, download: filename });
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      showToast('バックアップを書き出しました（' + filename + '）。ダウンロードを確認してください');
+    } catch (error) {
+      console.warn('<a download> でのバックアップ保存に失敗しました', error);
+      ui.fallback = { label: 'バックアップ（JSON）', text: json };
+      render();
+    }
+  }
+  async function readBackupFile(file) {
+    let raw;
+    try {
+      raw = JSON.parse(await file.text());
+    } catch (error) {
+      console.warn('バックアップを読めませんでした', error);
+      showToast('読み込めませんでした。書き出したJSONファイルを選んでください');
+      return;
+    }
+    if (!raw || raw.format !== BACKUP_FORMAT || !Array.isArray(raw.transactions)) {
+      showToast('K-Loulux レジのバックアップではないようです');
+      return;
+    }
+    const txs = raw.transactions.map(normalizeTx).filter(Boolean);
+    const newTxs = txs.filter((t) => !local.txs[t.id]);
+    const products = (Array.isArray(raw.products) ? raw.products : []).map((p, i) => normalizeProduct(p, null, i)).filter(Boolean);
+    const settings = raw.settings ? normalizeSettings(raw.settings) : null;
+    let overwrite = false;
+    const choice = el('fieldset', { style: 'border:0;padding:0;margin:0.5rem 0 0' }, [
+      el('legend', { class: 'field-label' }, '商品・設定'),
+      ...[[false, '上書きしない（取引だけ追加する）'], [true, '上書きする（商品と設定を入れ替える）']].map(([value, label]) => el('label', { class: 'check-row' }, [
+        el('input', { type: 'radio', name: 'import-overwrite', checked: value === overwrite, onchange: () => { overwrite = value; } }),
+        el('span', {}, label),
+      ])),
+      el('p', { class: 'muted', style: 'margin:0.25rem 0 0;font-size:0.85rem' }, '取引は、いまある記録を消さずに新しいものだけ追加します。在庫数は取引を足しても変わりません。'),
+    ]);
+    openDialog({
+      title: 'データを読み込みますか',
+      body: '取引 ' + txs.length + '件（新規 ' + newTxs.length + '件）・商品 ' + products.length + '件',
+      content: choice,
+      okLabel: '読み込む',
+      onOk: () => {
+        // Without a db there is nothing to send to, so only queue writes when one may exist.
+        const sync = dbMode !== 'none';
+        for (const tx of newTxs) {
+          local.txs[tx.id] = tx;
+          if (sync) enqueue('tx', tx.id);
+        }
+        if (overwrite) {
+          if (products.length > 0) {
+            local.products = sortProducts(products);
+            if (sync) for (const p of local.products) enqueue('product', p.id);
+          }
+          if (settings) {
+            local.settings = settings;
+            if (!placeById(local.placeId)) local.placeId = local.settings.places[0].id;
+            if (sync) enqueue('settings', 'settings');
+          }
+        }
+        commit();
+        showToast('読み込みました（取引 ' + newTxs.length + '件を追加）');
+      },
+    });
+  }
+
+  // ---------- Web-app setup (only outside claude.ai) ----------
+  function setupWebApp() {
+    if (!IS_EXTERNAL) return;
+    document.head.append(
+      el('link', { rel: 'manifest', href: 'manifest.webmanifest' }),
+      el('link', { rel: 'apple-touch-icon', href: 'icon-192.png' }),
+      el('meta', { name: 'theme-color', content: '#1f2a44' }),
+    );
+    const secure = location.protocol === 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+    if (secure && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').catch((error) => {
+        console.warn('オフライン用の準備（service worker）に失敗しました', error);
+      });
+    }
+  }
+
+  // ---------- Settings (edits save without re-rendering so tabbing between fields keeps working) ----------
+  function persistProduct(product) {
+    enqueue('product', product.id);
+  }
+  function persistSettings() {
+    enqueue('settings', 'settings');
+  }
+  function textField(label, value, focusKey, onCommit, listId) {
+    const id = 'f-' + focusKey;
+    return el('label', { for: id }, [
+      el('span', {}, label),
+      el('input', {
+        id, type: 'text', value, 'data-focus': focusKey, autocomplete: 'off', list: listId,
+        onchange: (event) => { onCommit(event.target.value); },
+      }),
+    ]);
+  }
+  // allowBlank: an empty box commits null (used for "do not track stock").
+  function numberField(label, value, focusKey, onCommit, allowBlank = false) {
+    const id = 'f-' + focusKey;
+    return el('label', { for: id }, [
+      el('span', {}, label),
+      el('input', {
+        id, type: 'number', inputmode: 'numeric', step: '1', value: value === null ? '' : String(value), 'data-focus': focusKey,
+        onchange: (event) => {
+          const raw = event.target.value.trim();
+          if (raw === '' && allowBlank) { onCommit(null); return; }
+          const n = toInt(raw);
+          event.target.value = String(n);
+          onCommit(n);
+        },
+      }),
+    ]);
+  }
+  function moveProduct(id, direction) {
+    const list = sortProducts([...local.products]);
+    const index = list.findIndex((p) => p.id === id);
+    const target = index + direction;
+    if (index < 0 || target < 0 || target >= list.length) return;
+    [list[index], list[target]] = [list[target], list[index]];
+    list.forEach((p, i) => {
+      if (p.order !== i) { p.order = i; persistProduct(p); }
+    });
+    local.products = sortProducts(list);
+    commit();
+  }
+
+  function renderSettings() {
+    const root = document.getElementById('view-settings');
+    const s = local.settings;
+    const sorted = sortProducts([...local.products]);
+    const categoryList = el('datalist', { id: 'category-list' },
+      [...new Set(local.products.map((p) => p.category))].map((c) => el('option', { value: c })));
+
+    const productRows = sorted.map((p, index) => el('div', { class: 'edit-row' + (p.hidden ? ' is-hidden' : '') }, [
+      textField('商品名', p.name, 'name-' + p.id, (v) => { p.name = v.trim() || p.name; persistProduct(p); }),
+      numberField('価格（円）', p.price, 'price-' + p.id, (n) => { p.price = Math.max(0, n ?? 0); persistProduct(p); }),
+      textField('区分', p.category, 'cat-' + p.id, (v) => { p.category = v.trim() || 'その他'; persistProduct(p); }, 'category-list'),
+      numberField('在庫（空欄で管理しない）', p.stock, 'stock-' + p.id, (n) => { p.stock = n; persistProduct(p); }, true),
+      el('div', { class: 'row wide-cell' }, [
+        el('label', { class: 'check-row' }, [
+          el('input', {
+            type: 'checkbox', checked: p.hidden, 'data-focus': 'hide-' + p.id,
+            onchange: (event) => { p.hidden = event.target.checked; persistProduct(p); },
+          }),
+          el('span', {}, 'レジに出さない（非表示）'),
+        ]),
+        el('span', { class: 'grow' }),
+        el('button', { class: 'btn small', type: 'button', disabled: index === 0, 'aria-label': p.name + 'を上へ', 'data-focus': 'up-' + p.id, onclick: () => moveProduct(p.id, -1) }, '上へ'),
+        el('button', { class: 'btn small', type: 'button', disabled: index === sorted.length - 1, 'aria-label': p.name + 'を下へ', 'data-focus': 'down-' + p.id, onclick: () => moveProduct(p.id, 1) }, '下へ'),
+      ]),
+    ]));
+
+    const newName = el('input', { id: 'new-name', type: 'text', autocomplete: 'off' });
+    const newPrice = el('input', { id: 'new-price', type: 'number', inputmode: 'numeric', step: '1', min: '0' });
+    const newCategory = el('input', { id: 'new-category', type: 'text', autocomplete: 'off', list: 'category-list' });
+    const addForm = el('form', {
+      class: 'field-grid',
+      onsubmit: (event) => {
+        event.preventDefault();
+        const name = newName.value.trim();
+        if (!name) { newName.focus(); showToast('商品名を入れてください'); return; }
+        const product = {
+          id: randomId('p'), name, price: toPositiveInt(newPrice.value), category: newCategory.value.trim() || 'その他',
+          stock: 0, hidden: false, order: Math.max(-1, ...local.products.map((p) => p.order)) + 1,
+        };
+        local.products.push(product);
+        persistProduct(product);
+        commit();
+        showToast('「' + name + '」を追加しました');
+      },
+    }, [
+      el('label', { for: 'new-name' }, [el('span', {}, '商品名'), newName]),
+      el('label', { for: 'new-price' }, [el('span', {}, '価格（円）'), newPrice]),
+      el('label', { for: 'new-category' }, [el('span', {}, '区分'), newCategory]),
+      el('div', { style: 'align-self:end' }, el('button', { class: 'btn primary', type: 'submit', style: 'width:100%' }, '追加')),
+    ]);
+
+    const placeRows = s.places.map((pl) => el('div', { class: 'edit-row' }, [
+      el('div', { class: 'full' }, textField('販売場所の名前', pl.name, 'pl-name-' + pl.id, (v) => { pl.name = v.trim() || pl.name; persistSettings(); })),
+      numberField('目標（円・0で目標なし）', pl.goal, 'pl-goal-' + pl.id, (n) => { pl.goal = Math.max(0, n ?? 0); persistSettings(); }),
+      numberField('損益分岐（円）', pl.breakeven, 'pl-be-' + pl.id, (n) => { pl.breakeven = Math.max(0, n ?? 0); persistSettings(); }),
+    ]));
+
+    root.replaceChildren(el('div', { class: 'settings' }, [
+      categoryList,
+      el('div', { class: 'card' }, [
+        el('h2', {}, '商品・価格・在庫'),
+        el('p', { class: 'muted', style: 'margin:0 0 0.5rem' }, '在庫が0でも売れ、マイナスは赤く出ます。在庫を空欄にすると管理しません。非表示にしても過去の売上には名前が残ります。'),
+        ...productRows,
+      ]),
+      el('div', { class: 'card' }, [el('h2', {}, '商品を追加'), addForm]),
+      el('div', { class: 'card' }, [
+        el('h2', {}, '販売場所'),
+        ...placeRows,
+        el('div', { style: 'margin-top:0.75rem' }, el('button', {
+          class: 'btn', type: 'button', 'data-focus': 'add-place',
+          onclick: () => { s.places.push({ id: randomId('pl'), name: '新しい販売場所', goal: 0, breakeven: 0 }); persistSettings(); commit(); },
+        }, '販売場所を追加')),
+      ]),
+      el('div', { class: 'card' }, [
+        el('h2', {}, 'セット割・釣り銭'),
+        el('label', { class: 'check-row' }, [
+          el('input', {
+            type: 'checkbox', checked: s.setOn, 'data-focus': 'set-on',
+            onchange: (event) => { s.setOn = event.target.checked; persistSettings(); },
+          }),
+          el('span', {}, 'セット割を使う（フラットポーチ＋シュシュ）'),
+        ]),
+        el('div', { class: 'field-grid' }, [
+          numberField('セット1組の値引き（円）', s.setAmount, 'set-amount', (n) => { s.setAmount = Math.max(0, n ?? 0); persistSettings(); }),
+          numberField('釣り銭準備金（円）', s.float, 'set-float', (n) => { s.float = Math.max(0, n ?? 0); persistSettings(); }),
+        ]),
+      ]),
+      el('div', { class: 'card' }, [
+        el('h2', {}, '店名・レシート'),
+        el('div', { class: 'field-grid' }, [
+          textField('店名', s.shopName, 'shop-name', (v) => { s.shopName = v.trim() || 'K-Loulux'; persistSettings(); }),
+          textField('住所', s.address, 'shop-address', (v) => { s.address = v; persistSettings(); }),
+          textField('電話', s.phone, 'shop-phone', (v) => { s.phone = v; persistSettings(); }),
+          textField('SNS', s.sns, 'shop-sns', (v) => { s.sns = v; persistSettings(); }),
+          textField('登録番号（T＋13桁）', s.regNo, 'shop-regno', (v) => { s.regNo = v; persistSettings(); }),
+          textField('レシートの一言', s.message, 'shop-message', (v) => { s.message = v; persistSettings(); }),
+        ]),
+      ]),
+      el('div', { class: 'card' }, [
+        el('h2', {}, 'データ'),
+        el('p', { class: 'muted', style: 'margin:0 0 0.5rem' }, IS_EXTERNAL
+          ? 'この端末に保存しています。こまめにバックアップしてください。リセットするとこの端末のデータは初期値に戻ります。'
+          : '売上は日をまたいで、この端末と（使える環境では）保存先に残ります。リセットはこの端末のデータだけを初期値に戻します。保存先にあるデータは消えず、つながると戻ってきます。'),
+        el('button', {
+          class: 'btn danger', type: 'button', 'data-focus': 'reset-all',
+          onclick: () => openDialog({
+            title: 'この端末のデータをリセットしますか',
+            body: '取引・在庫・価格・設定がこの端末で初期値に戻り、未送信の記録も消えます。元に戻せません。',
+            okLabel: 'リセットする', danger: true, onOk: resetAll,
+          }),
+        }, '全データをリセット'),
+      ]),
+      el('div', { class: 'card' }, [
+        el('h2', {}, '印刷用紙'),
+        el('p', { class: 'muted', style: 'margin:0 0 0.5rem' }, 'レシートを印刷する用紙です。一度選べば次から使われます。'),
+        el('fieldset', { style: 'border:0;padding:0;margin:0' }, [
+          el('legend', { class: 'visually-hidden' }, '印刷用紙'),
+          ...PAPER_SIZES.map((paper) => el('label', { class: 'check-row' }, [
+            el('input', {
+              type: 'radio', name: 'paper-setting', value: paper.id, checked: local.paper === paper.id,
+              onchange: () => { local.paper = paper.id; save(); },
+            }),
+            el('span', {}, paper.label),
+          ])),
+        ]),
+      ]),
+      el('div', { class: 'card' }, [
+        el('h2', {}, 'バックアップ'),
+        el('p', { class: 'muted', style: 'margin:0 0 0.5rem' }, '商品・設定・取引（取消済みも）を1つのファイルに書き出します。読み込むと、いまの記録は消さずに取引を追加します。'),
+        el('div', { class: 'row' }, [
+          el('button', { class: 'btn', type: 'button', 'data-focus': 'export-backup', onclick: () => { void exportBackup(); } }, 'データを書き出す'),
+          el('button', { class: 'btn', type: 'button', 'data-focus': 'import-backup', onclick: () => document.getElementById('import-file').click() }, 'データを読み込む'),
+          el('input', {
+            id: 'import-file', type: 'file', accept: 'application/json,.json', class: 'visually-hidden', tabindex: '-1', 'aria-label': 'バックアップファイル',
+            onchange: (event) => {
+              const file = event.target.files?.[0];
+              event.target.value = '';
+              if (file) void readBackupFile(file);
+            },
+          }),
+        ]),
+      ]),
+      fallbackCard(),
+    ]));
+  }
+
+  // ---------- Startup ----------
+  function start(hotData) {
+    loadLocal();
+    migrateV1();
+    // claude.hot carries only the cart and what is being typed, never the sales data.
+    if (hotData && typeof hotData === 'object') {
+      if (local.cart.length === 0 && Array.isArray(hotData.cart)) local.cart = normalizeCart(hotData.cart);
+      if (typeof hotData.freeName === 'string') ui.freeName = hotData.freeName;
+      if (typeof hotData.freeAmount === 'string') ui.freeAmount = hotData.freeAmount;
+      if (typeof hotData.received === 'string') ui.received = hotData.received;
+    }
+    if (!placeById(local.placeId)) local.placeId = local.settings.places[0].id;
+    try {
+      window.claude?.hot?.snapshot(() => ({
+        cart: local.cart, freeName: ui.freeName, freeAmount: ui.freeAmount, received: ui.received,
+      }));
+    } catch (error) {
+      console.warn('hot snapshot を登録できませんでした', error);
+    }
+    save();
+    render();
+    setupWebApp();
+    // The screen is already drawn from local data; the db catches up when it answers.
+    connectDb().catch((error) => console.warn('db への接続でエラーが出ました', error));
+    setInterval(() => { void flushOutbox(); if (pendingRender) renderSafe(); }, FLUSH_INTERVAL_MS);
+    window.addEventListener('online', () => { void flushOutbox(); });
+  }
+
+  const hotApi = window.claude?.hot;
+  if (hotApi?.ready) hotApi.ready(start);
+  else start(hotApi?.data ?? {});
+}
+</script>
+</body>
+</html>
