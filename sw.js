@@ -1,6 +1,6 @@
 // Service worker for the K-Loulux register web app (not used inside claude.ai).
 // Bump CACHE_VERSION whenever index.html changes so old caches are dropped.
-const CACHE_VERSION = 'v3';
+const CACHE_VERSION = 'v4';
 const CACHE_NAME = 'kloulux-register-' + CACHE_VERSION;
 const ASSETS = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 

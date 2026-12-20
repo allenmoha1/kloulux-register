@@ -576,6 +576,9 @@
     placeId: EXPO_PLACE_ID,   // chosen selling place; per device
     deviceId: makeDeviceId(),
     paper: '58',              // last chosen print paper: '58' | '80' | 'a4'
+    printer: { id: '', name: '' },   // remembered Bluetooth printer (this device only)
+    directPrint: false,       // use Bluetooth for the main print button
+    printDots: 384,           // Bluetooth print width in dots: 384 (58mm) | 576 (80mm)
     v1Migrated: false,
   };
   const ui = {
@@ -617,6 +620,11 @@
       if (typeof raw.placeId === 'string') local.placeId = raw.placeId;
       if (typeof raw.deviceId === 'string' && raw.deviceId.length === 2) local.deviceId = raw.deviceId;
       if (PAPER_SIZES.some((p) => p.id === raw.paper)) local.paper = raw.paper;
+      if (raw.printer && typeof raw.printer === 'object') {
+        local.printer = { id: String(raw.printer.id ?? '').slice(0, 200), name: String(raw.printer.name ?? '').slice(0, 60) };
+      }
+      local.directPrint = raw.directPrint === true;
+      if (raw.printDots === 384 || raw.printDots === 576) local.printDots = raw.printDots;
       local.v1Migrated = Boolean(raw.v1Migrated);
     } catch (error) {
       // Storage may be blocked or hold broken JSON; start from defaults instead of crashing.
@@ -629,7 +637,8 @@
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
         products: local.products, settings: local.settings, txList: Object.values(local.txs), closeList: Object.values(local.closes),
         outbox: local.outbox, cart: local.cart, placeId: local.placeId, deviceId: local.deviceId,
-        paper: local.paper, v1Migrated: local.v1Migrated,
+        paper: local.paper, printer: local.printer, directPrint: local.directPrint, printDots: local.printDots,
+        v1Migrated: local.v1Migrated,
       }));
       storageOk = true;
     } catch (error) {
@@ -1504,7 +1513,8 @@
     return lines;
   }
   // scale 2 gives a 1152px canvas for sharper PDF printing; the layout is identical.
-  async function renderReceiptCanvas(blocks, scale = 1) {
+  // minFont raises small text for the narrow 384-dot print, so it stays legible after shrinking.
+  async function renderReceiptCanvas(blocks, scale = 1, minFont = 0) {
     try {
       await document.fonts.ready;
       await Promise.all([document.fonts.load(canvasFont(26, false)), document.fonts.load(canvasFont(26, true))]);
@@ -1527,27 +1537,28 @@
         y += logoH + 14;
         continue;
       }
-      const font = canvasFont(b.size, b.bold);
-      const lineH = Math.round(b.size * 1.5);
+      const size = Math.max(b.size, minFont);
+      const font = canvasFont(size, b.bold);
+      const lineH = Math.round(size * 1.5);
       probe.font = font;
       if (b.t === 'center') {
         for (const line of wrapChars(probe, b.text, contentW)) {
-          ops.push({ k: 'text', text: line, x: CANVAS_W / 2, align: 'center', y: y + b.size, font });
+          ops.push({ k: 'text', text: line, x: CANVAS_W / 2, align: 'center', y: y + size, font });
           y += lineH;
         }
       } else {
         const rightW = b.r ? probe.measureText(b.r).width : 0;
         const lines = wrapChars(probe, b.l, contentW - rightW - (b.r ? 16 : 0));
         lines.forEach((line, i) => {
-          ops.push({ k: 'text', text: line, x: CANVAS_MARGIN, align: 'left', y: y + b.size, font });
-          if (i === 0 && b.r) ops.push({ k: 'text', text: b.r, x: CANVAS_W - CANVAS_MARGIN, align: 'right', y: y + b.size, font });
+          ops.push({ k: 'text', text: line, x: CANVAS_MARGIN, align: 'left', y: y + size, font });
+          if (i === 0 && b.r) ops.push({ k: 'text', text: b.r, x: CANVAS_W - CANVAS_MARGIN, align: 'right', y: y + size, font });
           y += lineH;
         });
       }
     }
     const canvas = document.createElement('canvas');
-    canvas.width = CANVAS_W * scale;
-    canvas.height = (y + 40) * scale;
+    canvas.width = Math.round(CANVAS_W * scale);
+    canvas.height = Math.round((y + 40) * scale);
     const ctx = canvas.getContext('2d');
     ctx.scale(scale, scale);
     ctx.fillStyle = '#fff';
@@ -1795,6 +1806,285 @@
       okLabel: 'PDFを作って保存',
       onOk: () => { void makeAndSavePdf(doc); },
     });
+  }
+
+  // ---------- Share to a printer app (Safari / PWA) ----------
+  function canShareFiles() {
+    return typeof navigator.share === 'function' && typeof navigator.canShare === 'function';
+  }
+  // doc = same shape as saveReceiptImage. Falls back to saving the image when sharing is unsupported or blocked.
+  async function shareReceiptImage(doc) {
+    setReceiptMsg('画像を作っています…');
+    let blob;
+    try {
+      blob = await renderReceiptPng(doc.blocks());
+    } catch (error) {
+      console.warn('共有用の画像を作れませんでした', error);
+      setReceiptMsg('画像を作れませんでした。「文面をコピー」をお使いください。');
+      return;
+    }
+    let file = null;
+    try {
+      file = new File([blob], doc.file + '.png', { type: 'image/png' });
+    } catch (error) {
+      console.warn('File を作れませんでした', error);
+    }
+    let ok = false;
+    try { ok = Boolean(file) && canShareFiles() && navigator.canShare({ files: [file] }); } catch (error) { console.warn('canShare に失敗しました', error); }
+    if (!ok) {
+      setReceiptMsg('この環境では共有できないため、画像を保存します。');
+      await saveReceiptImage(doc);
+      return;
+    }
+    try {
+      await navigator.share({ files: [file] });
+      setReceiptMsg('共有しました。プリンターのアプリを選んで印刷してください。');
+    } catch (error) {
+      if (error && error.name === 'AbortError') { setReceiptMsg(''); return; }   // the owner closed the share sheet
+      console.warn('共有できませんでした（画像で保存に切り替えます）', error);
+      await saveReceiptImage(doc);
+    }
+  }
+
+  // ---------- ESC/POS encoding (pure functions: no DOM, no Bluetooth; unit-tested with node) ----------
+  // ESCPOS-BEGIN
+  const ESC_INIT = [0x1b, 0x40];                 // ESC @
+  const ESC_CUT = [0x1d, 0x56, 0x42, 0x00];      // GS V 66 0 (partial cut after feed); ignored by printers without a cutter
+  // RGBA pixels -> 1-bit packed rows (1 = black, MSB first). Floyd-Steinberg dithering keeps the gray logo readable;
+  // a contrast stretch keeps text edges crisp (near-black stays black, near-white stays white).
+  function rgbaToMonoBits(rgba, w, h) {
+    const bytesPerRow = Math.ceil(w / 8);
+    const out = new Uint8Array(bytesPerRow * h);
+    let cur = new Float32Array(w + 2);
+    let next = new Float32Array(w + 2);
+    for (let y = 0; y < h; y++) {
+      next.fill(0);
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        const a = rgba[i + 3] / 255;
+        const lum = (0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2]) / 255 * a + (1 - a);   // transparent = white
+        const stretched = Math.min(1, Math.max(0, (lum - 0.3) / 0.6));
+        const v = stretched + cur[x + 1];
+        const black = v < 0.5;
+        const err = v - (black ? 0 : 1);
+        cur[x + 2] += err * 7 / 16;
+        next[x] += err * 3 / 16;
+        next[x + 1] += err * 5 / 16;
+        next[x + 2] += err * 1 / 16;
+        if (black) out[y * bytesPerRow + (x >> 3)] |= 0x80 >> (x & 7);
+      }
+      [cur, next] = [next, cur];
+    }
+    return { bytesPerRow, width: w, height: h, data: out };
+  }
+  // GS v 0 m xL xH yL yH + data, one command per band of rows (avoids overflowing small printer buffers).
+  function buildRasterBands(mono, bandRows = 48) {
+    const bands = [];
+    for (let y = 0; y < mono.height; y += bandRows) {
+      const rows = Math.min(bandRows, mono.height - y);
+      const body = mono.data.subarray(y * mono.bytesPerRow, (y + rows) * mono.bytesPerRow);
+      const cmd = new Uint8Array(8 + body.length);
+      cmd.set([0x1d, 0x76, 0x30, 0x00, mono.bytesPerRow & 0xff, mono.bytesPerRow >> 8, rows & 0xff, rows >> 8], 0);
+      cmd.set(body, 8);
+      bands.push(cmd);
+    }
+    return bands;
+  }
+  // Whole job as parts: [init, band, band, ..., feed(+cut)].
+  function buildPrintParts(mono, opts = {}) {
+    const { bandRows = 48, feedLines = 4, cut = true } = opts;
+    const tail = [0x1b, 0x64, feedLines & 0xff, ...(cut ? ESC_CUT : [])];   // ESC d n = feed n lines
+    return [Uint8Array.from(ESC_INIT), ...buildRasterBands(mono, bandRows), Uint8Array.from(tail)];
+  }
+  function concatBytes(parts) {
+    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let pos = 0;
+    for (const p of parts) { out.set(p, pos); pos += p.length; }
+    return out;
+  }
+  function chunkBytes(bytes, size) {
+    const chunks = [];
+    for (let i = 0; i < bytes.length; i += size) chunks.push(bytes.subarray(i, Math.min(i + size, bytes.length)));
+    return chunks;
+  }
+  // ESCPOS-END
+
+  // ---------- Direct printing over Bluetooth (Web Bluetooth; Bluefy on iOS, Chrome on Android/PC/Mac) ----------
+  const BT_SERVICES = [
+    '000018f0-0000-1000-8000-00805f9b34fb', '0000ff00-0000-1000-8000-00805f9b34fb',
+    '0000ffe0-0000-1000-8000-00805f9b34fb', '0000fee7-0000-1000-8000-00805f9b34fb',
+    'e7810a71-73ae-499d-8c15-faa9aef0c3f2', '49535343-fe7d-4ae5-8fa9-9fafd205e455',
+  ];
+  const btState = { device: null, char: null, noResp: false, chunk: 100, busy: false, msg: '' };
+  function btSupported() {
+    return IS_EXTERNAL && typeof navigator !== 'undefined' && Boolean(navigator.bluetooth);
+  }
+  function btError(code, message) {
+    return Object.assign(new Error(message), { code });
+  }
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  function btStatusText() {
+    if (!btSupported()) return 'このブラウザでは使えません（iPhone・iPad は Bluefy で開いてください）';
+    if (btState.char && btState.device?.gatt?.connected) return '接続中：' + (btState.device.name || local.printer.name || 'プリンター');
+    if (local.printer.id) return '前回のプリンター：' + (local.printer.name || '名前なし') + '（印刷するときにつなぎます）';
+    return '未設定（「プリンターを選ぶ」を押してください）';
+  }
+  function btRefreshStatus() {
+    const node = document.getElementById('bt-status');
+    if (node) node.textContent = btStatusText();
+  }
+  function btMessage(text) {
+    btState.msg = text;
+    const node = document.getElementById('bt-msg');
+    if (node) node.textContent = text;
+    if (ui.view === 'receipt') setReceiptMsg(text);
+  }
+  function btErrorText(error) {
+    // Own errors carry a string code; DOMException has a numeric code and must fall through.
+    if (error && typeof error.code === 'string') return error.message;
+    const name = error && error.name;
+    if (name === 'NotFoundError') return 'プリンターが選ばれませんでした。もう一度「プリンターを選ぶ」から選んでください。';
+    if (name === 'SecurityError' || name === 'NotAllowedError') return 'Bluetooth の使用が許可されませんでした。ブラウザの設定を確認するか、「共有して印刷」をお使いください。';
+    if (name === 'NetworkError') return 'プリンターとの接続が切れました。電源と距離を確認して、もう一度お試しください。';
+    return 'Bluetooth で印刷できませんでした（' + (error && error.message ? error.message : '原因不明') + '）。「共有して印刷」もお試しください。';
+  }
+  function btRemember(device) {
+    local.printer = { id: String(device.id || '').slice(0, 200), name: String(device.name || '').slice(0, 60) };
+    save();
+  }
+  async function btFindWritable(server) {
+    for (const uuid of BT_SERVICES) {
+      let service;
+      try { service = await server.getPrimaryService(uuid); } catch (error) { continue; }   // this service is not on the printer
+      let chars = [];
+      try { chars = await service.getCharacteristics(); } catch (error) { console.warn('特性を読めませんでした', uuid, error); }
+      const found = chars.find((c) => c.properties.write || c.properties.writeWithoutResponse);
+      if (found) return found;
+    }
+    return null;
+  }
+  async function btConnectDevice(device) {
+    btState.device = device;
+    if (!device.__kloulux) {
+      device.__kloulux = true;
+      device.addEventListener('gattserverdisconnected', () => { btState.char = null; btRefreshStatus(); });
+    }
+    let server;
+    try {
+      server = device.gatt.connected ? device.gatt : await device.gatt.connect();
+    } catch (error) {
+      btState.char = null;
+      throw btError('connect', 'プリンターにつなげませんでした。電源を入れて近づけ、もう一度お試しください。');
+    }
+    const char = await btFindWritable(server);
+    if (!char) {
+      throw btError('nochar', 'このプリンターには書き込める通信口が見つかりませんでした。「共有して印刷」でプリンターのアプリから印刷してください。');
+    }
+    btState.char = char;
+    btState.noResp = Boolean(char.properties.writeWithoutResponse);
+    btState.chunk = 100;
+    btRemember(device);
+    btRefreshStatus();
+  }
+  // forcePick: always show the chooser. other: show every Bluetooth device, not only names starting with "JK".
+  async function btEnsureConnected(forcePick = false, other = false) {
+    if (!btSupported()) throw btError('unsupported', 'この環境では Bluetooth 印刷は使えません。「共有して印刷」をお使いください。');
+    if (!forcePick && btState.char && btState.device?.gatt?.connected) return;
+    if (!forcePick) {
+      let device = btState.device;
+      if (!device && local.printer.id && typeof navigator.bluetooth.getDevices === 'function') {
+        try { device = (await navigator.bluetooth.getDevices()).find((d) => d.id === local.printer.id) || null; } catch (error) { console.warn('getDevices に失敗しました', error); }
+      }
+      if (device) {
+        try { await btConnectDevice(device); return; } catch (error) {
+          if (error.code === 'nochar') throw error;
+          console.warn('前回のプリンターにつなげませんでした（選び直します）', error);
+        }
+      }
+    }
+    const device = await navigator.bluetooth.requestDevice(other
+      ? { acceptAllDevices: true, optionalServices: BT_SERVICES }
+      : { filters: [{ namePrefix: 'JK' }], optionalServices: BT_SERVICES });
+    await btConnectDevice(device);
+  }
+  async function btWrite(data) {
+    const char = btState.char;
+    if (btState.noResp && char.writeValueWithoutResponse) return char.writeValueWithoutResponse(data);
+    if (!btState.noResp && char.writeValueWithResponse) return char.writeValueWithResponse(data);
+    return char.writeValue(data);
+  }
+  async function btSendParts(parts, onProgress) {
+    const total = parts.reduce((n, p) => n + p.length, 0);
+    let sent = 0;
+    for (const part of parts) {
+      let off = 0;
+      while (off < part.length) {
+        const piece = part.subarray(off, off + btState.chunk);
+        try {
+          await btWrite(piece);
+        } catch (error) {
+          if (!btState.device?.gatt?.connected) throw btError('lost', 'プリンターとの接続が切れました。電源と距離を確認して、もう一度お試しください。');
+          if (btState.chunk > 20) { btState.chunk = 20; continue; }   // retry the same piece in small chunks
+          throw error;
+        }
+        off += piece.length;
+        sent += piece.length;
+        onProgress(Math.round(sent / total * 100));
+        await sleep(btState.chunk <= 20 ? 25 : 12);
+      }
+      await sleep(50);   // let the printer empty its buffer between bands
+    }
+  }
+  // Render at the chosen dot width (384 dots = 576px canvas x 2/3), convert to 1-bit and send.
+  async function btPrintBlocks(blocks, forcePick = false, other = false) {
+    if (btState.busy) { btMessage('印刷中です。しばらくお待ちください。'); return; }
+    btState.busy = true;
+    try {
+      // Connect first: the chooser must open straight from the tap.
+      btMessage('プリンターにつないでいます…');
+      await btEnsureConnected(forcePick, other);
+      btMessage('印刷用の画像を作っています…');
+      const dots = local.printDots === 576 ? 576 : 384;
+      const canvas = await renderReceiptCanvas(blocks, dots / CANVAS_W, dots === 384 ? 24 : 0);
+      const rgba = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height).data;
+      const parts = buildPrintParts(rgbaToMonoBits(rgba, canvas.width, canvas.height));
+      await btSendParts(parts, (pct) => btMessage('印刷データを送っています… ' + pct + '%'));
+      btMessage('送信しました。印刷が終わるまでお待ちください。');
+    } catch (error) {
+      console.warn('Bluetooth 印刷に失敗しました', error);
+      btMessage(btErrorText(error));
+    } finally {
+      btState.busy = false;
+    }
+  }
+  function testPrintBlocks() {
+    return [
+      { t: 'logo' }, { t: 'center', text: 'テスト印刷', size: 34, bold: true }, { t: 'gap', h: 8 },
+      { t: 'center', text: '印刷幅 ' + local.printDots + ' ドット', size: 26 }, { t: 'rule' },
+      { t: 'pair', l: 'レシートのサンプル', r: '¥1,200', size: 26 },
+      { t: 'center', text: 'この文字が読めれば成功です', size: 24 },
+    ];
+  }
+  // Settings only: choose or reconnect the printer, then print a test receipt.
+  function btPickPrinter(other) {
+    void (async () => {
+      if (btState.busy) return;
+      btState.busy = true;
+      try {
+        btMessage('プリンターを選んでいます…');
+        await btEnsureConnected(true, other);
+        btMessage('つながりました：' + (btState.device.name || 'プリンター'));
+      } catch (error) {
+        console.warn('プリンターを選べませんでした', error);
+        btMessage(btErrorText(error));
+      } finally {
+        btState.busy = false;
+        btRefreshStatus();
+      }
+    })();
+  }
+  function directPrintReady() {
+    return IS_EXTERNAL && btSupported() && local.directPrint && Boolean(local.printer.id);
   }
 
   function openReceipt(id, reissue, backView) {
@@ -2199,13 +2489,17 @@
       el('p', { class: 'muted', id: 'receipt-msg', role: 'status', style: 'margin:0;text-align:center' }, ui.receiptMsg),
       ui.imageUrl ? el('img', { class: 'receipt-image', src: ui.imageUrl, alt: 'レシートの画像（長押しで保存できます）' }) : null,
       el('div', { class: 'row' }, [
-        el('button', { class: 'btn primary grow', type: 'button', 'data-focus': 'print', onclick: () => (IS_EXTERNAL ? void printNow() : openPrintDialog(doc)) }, '印刷'),
+        el('button', { class: 'btn primary grow', type: 'button', 'data-focus': 'print', onclick: () => (directPrintReady() ? void btPrintBlocks(doc.blocks()) : IS_EXTERNAL ? void printNow() : openPrintDialog(doc)) }, '印刷'),
         el('button', { class: 'btn grow', type: 'button', 'data-focus': 'save-image', onclick: () => { void saveReceiptImage(doc); } }, '画像で保存'),
         el('button', {
           class: 'btn grow', type: 'button', 'data-focus': 'copy-receipt',
           onclick: () => copyText(blocksToText(doc.blocks()), doc.label, doc.label + 'をコピーしました'),
         }, '文面をコピー'),
       ]),
+      canShareFiles() || btSupported() ? el('div', { class: 'row' }, [
+        canShareFiles() ? el('button', { class: 'btn grow', type: 'button', 'data-focus': 'share-print', onclick: () => { void shareReceiptImage(doc); } }, '共有して印刷') : null,
+        btSupported() ? el('button', { class: 'btn grow', type: 'button', 'data-focus': 'bt-print', onclick: () => { void btPrintBlocks(doc.blocks()); } }, 'Bluetoothで直接印刷') : null,
+      ]) : null,
       el('button', {
         class: 'btn', type: 'button', style: 'width:100%',
         onclick: () => setView(ui.reissue ? ui.backView : 'register'),
@@ -2904,6 +3198,40 @@
     }
   }
 
+  function printerCard() {
+    if (!IS_EXTERNAL) return null;
+    if (!btSupported()) {
+      return el('div', { class: 'card' }, [
+        el('h2', {}, 'プリンター接続（Bluetooth）'),
+        el('p', { class: 'muted', style: 'margin:0' }, 'このブラウザでは Bluetooth で直接印刷できません。iPhone・iPad では無料の Bluefy で開くと使えます。Safari では、レシート画面の「共有して印刷」からプリンターのアプリに送れます。'),
+      ]);
+    }
+    return el('div', { class: 'card' }, [
+      el('h2', {}, 'プリンター接続（Bluetooth）'),
+      el('p', { id: 'bt-status', style: 'margin:0 0 0.5rem', role: 'status' }, btStatusText()),
+      el('div', { class: 'row' }, [
+        el('button', { class: 'btn primary', type: 'button', 'data-focus': 'bt-pick', onclick: () => btPickPrinter(false) }, 'プリンターを選ぶ／つなぎ直す'),
+        el('button', { class: 'btn', type: 'button', 'data-focus': 'bt-test', onclick: () => { void btPrintBlocks(testPrintBlocks()); } }, 'テスト印刷'),
+      ]),
+      el('p', { id: 'bt-msg', class: 'muted', role: 'status', style: 'margin:0.5rem 0' }, btState.msg),
+      el('button', { class: 'btn', type: 'button', 'data-focus': 'bt-other', onclick: () => btPickPrinter(true) }, 'ほかのプリンターを探す'),
+      el('p', { class: 'muted', style: 'margin:0.5rem 0 0.25rem;font-size:0.85rem' }, '名前が JK で始まる機器だけが出ない場合に、すべての Bluetooth 機器から選べます。'),
+      el('label', { class: 'check-row' }, [
+        el('input', { type: 'checkbox', checked: local.directPrint, onchange: (event) => { local.directPrint = event.target.checked; save(); } }),
+        el('span', {}, '直接印刷を使う（レシート画面の「印刷」を Bluetooth にする）'),
+      ]),
+      el('fieldset', { style: 'border:0;padding:0;margin:0.5rem 0 0' }, [
+        el('legend', { class: 'field-label' }, '印刷幅'),
+        ...[[384, '384ドット（58mm 紙）'], [576, '576ドット（80mm 紙）']].map(([dots, label]) => el('label', { class: 'check-row' }, [
+          el('input', {
+            type: 'radio', name: 'print-dots', value: String(dots), checked: local.printDots === dots,
+            onchange: () => { local.printDots = dots; save(); },
+          }),
+          el('span', {}, label),
+        ])),
+      ]),
+    ]);
+  }
   function renderSettings() {
     const root = document.getElementById('view-settings');
     const s = local.settings;
@@ -3076,6 +3404,7 @@
           ])),
         ]),
       ]),
+      printerCard(),
       el('div', { class: 'card' }, [
         el('h2', {}, 'バックアップ'),
         el('p', { class: 'muted', style: 'margin:0 0 0.5rem' }, '商品（柄を含む）・設定・取引（取消済みも）・レジ締めの記録を1つのファイルに書き出します。読み込むと、いまの記録は消さずに取引を追加します。'),
