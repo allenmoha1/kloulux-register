@@ -11320,12 +11320,14 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
   ];
 
   const DEFAULT_PRODUCT_ROWS = [
-    ['kinS', '巾着S', 800, '主力'], ['kinM', '巾着M', 1200, '主力'],
-    ['pouch', 'フラットポーチ', 1200, '主力'], ['book', 'ブックカバー', 1400, '主力'],
+    ['kinS', '巾着S', 800, '主力'], ['kinM', '巾着M', 1300, '主力'],
+    ['pouch', 'フラットポーチ', 1500, '主力'], ['book', 'ブックカバー', 1600, '主力'],
     ['chou', 'シュシュ', 500, 'ついで買い'], ['brooch', 'ブローチ', 700, 'ついで買い'],
-    ['pierce', 'ピアス', 800, 'ついで買い'], ['tote', 'トート', 3000, '見せ筋'],
+    ['pierce', 'ピアス', 800, 'ついで買い'], ['tote', 'トート', 4000, '見せ筋'],
     ['crane', '鶴バッグ', 12800, 'バッグ'],   // fresh installs only; existing data never gets it added
   ];
+  // Prices decided on 2026-12-23: product id -> [old default, new]. Applied once to data saved before that.
+  const PRICE_UPDATE = { kinM: [1200, 1300], pouch: [1200, 1500], book: [1400, 1600], tote: [3000, 4000] };
   // KL code and French name by Japanese name (the competitor app prints labels with these codes).
   const PRODUCT_FR_TABLE = [
     { name: '巾着S', code: 'KL-0001', nameFr: 'Pochon S' }, { name: '巾着M', code: 'KL-0002', nameFr: 'Pochon M' },
@@ -12128,6 +12130,20 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     for (const p of reconcileProductCodes(local.products)) enqueue('product', p.id);
   }
 
+  // One-time price update. A price the owner changed by hand (not the old default) is left alone.
+  // Local data and the db have their own flag: the db copy is only written from fresh server data,
+  // so an old device never sends its outdated stock along with the new price.
+  function applyPriceUpdate(list, flag) {
+    if (local[flag]) return [];
+    local[flag] = true;
+    const changed = [];
+    for (const p of list) {
+      const update = PRICE_UPDATE[p.id];
+      if (update && p.price === update[0]) { p.price = update[1]; changed.push(p); }
+    }
+    return changed;
+  }
+
   // ---------- Names in the chosen UI language ----------
   function productName(p) { return isFr() && p.nameFr ? p.nameFr : p.name; }
   // A sold item keeps a snapshot of the French name; older sales fall back to the product as it is now.
@@ -12205,6 +12221,8 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       local.directPrint = raw.directPrint === true;
       if (raw.printDots === 384 || raw.printDots === 576) local.printDots = raw.printDots;
       local.v1Migrated = Boolean(raw.v1Migrated);
+      local.pricesUpdated = raw.pricesUpdated === true;
+      local.dbPricesUpdated = raw.dbPricesUpdated === true;
     } catch (error) {
       // Storage may be blocked or hold broken JSON; start from defaults instead of crashing.
       storageOk = false;
@@ -12217,7 +12235,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
         products: local.products, settings: local.settings, txList: Object.values(local.txs), closeList: Object.values(local.closes),
         outbox: local.outbox, cart: local.cart, placeId: local.placeId, deviceId: local.deviceId,
         paper: local.paper, printer: local.printer, directPrint: local.directPrint, printDots: local.printDots,
-        v1Migrated: local.v1Migrated,
+        v1Migrated: local.v1Migrated, pricesUpdated: local.pricesUpdated, dbPricesUpdated: local.dbPricesUpdated,
       }));
       storageOk = true;
     } catch (error) {
@@ -12432,6 +12450,8 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
       if (pendingIds.has(p.id) && !merged.some((m) => m.id === p.id)) merged.push(p);
     }
     local.products = sortProducts(merged);
+    const repriced = snap.metadata?.fromCache === false ? applyPriceUpdate(local.products, 'dbPricesUpdated') : [];
+    for (const p of repriced) enqueue('product', p.id);
     persistReconciledProducts();   // another device may have added a product with the same code (or none at all)
     save();
     renderSafe();
@@ -15520,6 +15540,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
     lang = loadLang();
     loadLocal();
     migrateV1();
+    applyPriceUpdate(local.products, 'pricesUpdated');
     persistReconciledProducts();   // one-time: KL codes and French names for products saved before v9
     // claude.hot carries only the cart and what is being typed, never the sales data.
     if (hotData && typeof hotData === 'object') {
